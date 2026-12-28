@@ -114,9 +114,10 @@ broken() {
     chmod 755 "$tools/$1"
 }
 repair() { rm "$tools/$1"; }
-# The answer cannot be compared when a tool for it fails, not even after the right output.
+# The right answer does not count when the question or a tool for the answer fails, not even after the
+# right output.
 echo "INSTALL vda" >/tmp/answer
-for name in xxd head; do
+for name in xxd head printf; do
     for command in "exit 1" "/bin/$name \"\$@\"; exit 1"; do
         prepare
         broken "$name" "$command"
@@ -125,6 +126,14 @@ for name in xxd head; do
         same_calls 2
     done
 done
+
+# Ctrl-C right after the question ends the process that asks. If the script itself asked, it would end with
+# 130 here, and a real Ctrl-C could come before the answer is read and only count after the end of the line.
+prepare
+broken printf '/bin/printf "$@"; kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"'
+run 1 "Not confirmed."
+repair printf
+same_calls 2
 
 # A medium without the complete list is refused before anything else.
 for change in 'rm /media/links' ': >/media/links' 'grep -v -F "/init " /tmp/links >/media/links'; do
@@ -197,5 +206,5 @@ PATH="$tools:$PATH" slopinstall </tmp/answer >/dev/full 2>&1 || status=$?
 same_calls 2
 checks=$((checks + 1))
 
-[ "$checks" -eq 63 ] || problem "$checks runs, not 63"
+[ "$checks" -eq 66 ] || problem "$checks runs, not 66"
 echo "slopinstall: $checks runs"

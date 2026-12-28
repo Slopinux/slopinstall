@@ -49,11 +49,12 @@ slopdisk check "$media/disk.img" "$disk"
 # `read` drops blanks around the answer and NUL bytes, and after Ctrl-C it waits for the end of the line.
 # So this compares the bytes, with the end of the line. 64 are enough to see that a line is longer.
 # The question comes from the process that Ctrl-C ends. If the script itself asked, a Ctrl-C before `head`
-# has started would only count after the end of the line.
+# has started would only count after the end of the line, as it still does just before the question. A
+# question that could not be shown counts as no answer.
 wanted=$(echo "INSTALL $disk" | xxd -p)
 echo "Slopinux installer: all of the empty disk $disk will be used."
 answer=$({
-    printf 'Type INSTALL %s to confirm: ' "$disk" >&2
+    printf 'Type INSTALL %s to confirm: ' "$disk" >&2 &&
     head -n 1
 } | xxd -p -l 64) || answer=
 if [ "$answer" != "$wanted" ]; then
