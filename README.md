@@ -1,15 +1,15 @@
 # slopinstall
 
-The installer of [Slopinux](https://github.com/Slopinux/slopinux). On the installation medium it
-is the only program: it writes the disk image `/disk.img` to `/dev/vda`, reads it back, compares it
-and powers off. It refuses a disk that is not blank or has another size than the image, and writes
-nothing before somebody has typed `INSTALL vda`. It is written from scratch in C and needs only the
-Linux kernel.
+The installer of [Slopinux](https://github.com/Slopinux/slopinux), a script for its shell `slopsh`. On the
+installation medium it asks for a confirmation, prepares an empty disk with
+[slopdisk](https://github.com/Slopinux/slopdisk), installs the packages of the medium with
+[SPAM](https://github.com/Slopinux/spam), checks everything again and switches the computer off.
 
-The package has the program in `libexec/`, because it is no command: it is `/init` of an image that
-`Slopinux/slopinux` builds, and does nothing when it is started in any other way.
-[docs/slopinstall/STATUS.md](docs/slopinstall/STATUS.md) has its state and limits, and
-[docs/slopinstall/TESTING.md](docs/slopinstall/TESTING.md) says what is tested here and what only with a
-whole image there. Never start it on a real computer to try it.
+The whole program is [slopinstall/slopinstall.sl](slopinstall/slopinstall.sl). The package has it in `libexec/`, because
+it is no command: it needs the files of its medium. Never start it on a real computer to try it.
+
+- [docs/slopinstall/README.md](docs/slopinstall/README.md): what it needs, does and refuses
+- [docs/slopinstall/STATUS.md](docs/slopinstall/STATUS.md): its state and limits
+- [docs/slopinstall/TESTING.md](docs/slopinstall/TESTING.md): what is tested here and what only with a whole medium
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and release it.
