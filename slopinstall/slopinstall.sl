@@ -33,11 +33,23 @@ if ! spam repo add core "$media/core" --root-sha256 "$key" >/dev/null; then
     echo "The packages on this medium cannot be used. Is the date right? $(date)"
     exit 1
 fi
+# Every link of the template, as "/init /var/lib/spam/...". The last check compares the disk with it.
+links=$(cat "$media/links")
+case $links in
+    *"/init /"*) ;;
+    *)
+        echo "This medium does not say which links its disk has."
+        exit 1
+        ;;
+esac
 slopdisk check "$media/disk.img" "$disk"
+# `read` drops blanks around the answer and NUL bytes, so the bytes are compared, with the end of the
+# line. 64 are enough to see that a line is longer.
+wanted=$(echo "INSTALL $disk" | xxd -p)
 echo "Slopinux installer: all of the empty disk $disk will be used."
 printf 'Type INSTALL %s to confirm: ' "$disk"
-read -r answer || answer=
-if [ "$answer" != "INSTALL $disk" ]; then
+answer=$(head -n 1 | xxd -p -l 64)
+if [ "$answer" != "$wanted" ]; then
     echo "Not confirmed."
     exit 1
 fi
@@ -62,11 +74,13 @@ slopdisk flush "$disk"
 mount -t ext4 "/dev/${disk}2" "$new"
 spam --sysroot "$new" check
 spam --sysroot "$new" list
-# The template has a link for each program. It names the store from the root of the new system, so it
-# is read and not followed.
-for link in "$new/init" "$new"/bin/*; do
-    [ -L "$link" ] || continue
-    target=$(readlink "$link")
+# SPAM knows only its own files, so the links of the template are checked here. A target is from the
+# root of the new system: it is read and not followed. Those in the profile have to be there.
+while read -r link target; do
+    if [ "$(readlink "$new$link")" != "$target" ]; then
+        echo "$link is not the link to $target."
+        exit 1
+    fi
     case $target in
         /*)
             if ! [ -L "$new$target" ]; then
@@ -75,5 +89,7 @@ for link in "$new/init" "$new"/bin/*; do
             fi
             ;;
     esac
-done
+done <<END
+$links
+END
 umount "$new"

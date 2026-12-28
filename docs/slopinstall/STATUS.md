@@ -18,7 +18,7 @@ Only verified facts, current state only: replace outdated text, do not add a log
   a whole disk image (D-228), and the media that Slopinux/slopinux builds still have that one.
 - **Missing:** a choice of the disk
 - **Builds:** `make slopinstall`; package `slopinstall` with `libexec/slopinstall`
-- **Tests:** `boot-test-slopinstall` 28 runs PASS 2026-12-28. With a whole medium, built in Slopinux/slopinux, it
+- **Tests:** `boot-test-slopinstall` 55 runs PASS 2026-12-28. With a whole medium, built in Slopinux/slopinux, it
   installed a blank virtual disk without network. That system booted, was upgraded, rolled back and booted again
   (`run-test-medium` there).
 - **Known problems:** see below
@@ -29,7 +29,6 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 ## Next tasks
 
-1. Slopinux/slopinux builds the medium and tests it. That needs releases of
-   [SPAM](https://github.com/Slopinux/spam) with `bootstrap --locked-from` and of
-   [slopdisk](https://github.com/Slopinux/slopdisk).
+1. Slopinux/slopinux builds the medium from published packages and tests it. SPAM 0.2.0 and slopdisk 0.1.0 are
+   published; the package `slopbase` is not yet.
 2. The release 0.2.0. An owner sets the tag, signs the package and publishes it.

@@ -34,6 +34,12 @@ END
 
 mkdir "$tools" /media
 echo c0re >/media/core.sha256
+cat >/tmp/links <<END
+/bin/ls slopbox
+/bin/slopbox $tree/bin/slopbox
+/etc/slop/services/enabled/getty.conf ../available/getty.conf
+/init $tree/libexec/slopsetup
+END
 cat >"$tools/slopdisk" <<'END'
 #!/bin/slopsh
 # slopsh-version: 1
@@ -58,11 +64,11 @@ done
 # A new system as `spam bootstrap` leaves it on the disk.
 prepare() {
     if [ -e /mnt ]; then rm -r /mnt; fi
-    mkdir /mnt /mnt/bin
-    mkdir -p "/mnt$tree/bin"
-    ln -s "$store/bin/slopinit" "/mnt$tree/bin/slopinit"
-    ln -s "$tree/bin/slopinit" /mnt/init
-    ln -s slopbox /mnt/bin/ls
+    mkdir -p /mnt/bin /mnt/etc/slop/services/enabled "/mnt$tree/bin" "/mnt$tree/libexec"
+    ln -s "$store/bin/slopbox" "/mnt$tree/bin/slopbox"
+    ln -s "$store/libexec/slopsetup" "/mnt$tree/libexec/slopsetup"
+    while read -r link target; do ln -s "$target" "/mnt$link"; done </tmp/links
+    cp /tmp/links /media/links
     : >"$log"
     : >"$fail"
     : >"$damage"
@@ -72,7 +78,7 @@ prepare() {
 run() {
     status=0
     PATH="$tools:$PATH" slopinstall </tmp/answer >"$out" 2>&1 || status=$?
-    [ "$status" -eq "$1" ] || problem "status $status, not $1; answer: '$(cat /tmp/answer)'; damage: '$(cat "$damage")'"
+    [ "$status" -eq "$1" ] || problem "status $status, not $1; answer: '$(xxd -l 64 /tmp/answer)'; damage: '$(cat "$damage")'"
     grep -q -F "$2" "$out" || problem "no message: $2"
     [ "$(tail -n 1 "$log")" = "slopctl poweroff" ] || problem "it does not switch off"
     checks=$((checks + 1))
@@ -84,22 +90,45 @@ same_calls() { # the first $1 calls of the good run, and then only the end
 }
 steps=$(($(wc -l </tmp/wanted)))
 
-echo " INSTALL vda " >/tmp/answer
+echo "INSTALL vda" >/tmp/answer
 prepare
 run 0 "Slopinux is installed and verified."
 same_calls "$steps"
 
-# Only the exact answer counts, apart from blanks around it, which `read` drops.
-for answer in "" "INSTALL" "install vda" "INSTALL vdb" "INSTALL vda1" "INSTALL vda vda" "INSTALL  vda" "y"; do
+# Only the exact answer counts: these bytes and the end of the line. The formats are for printf. The
+# last one is a line of 9000 bytes that starts with the right answer.
+long=$(printf '%9000s' "")
+for answer in '\n' 'INSTALL\n' 'install vda\n' 'INSTALL vdb\n' 'INSTALL vda1\n' 'INSTALL vda vda\n' 'INSTALL  vda\n' \
+        'y\n' ' INSTALL vda\n' 'INSTALL vda \n' '\tINSTALL vda\n' 'INSTALL vda\t\n' 'INSTALL\tvda\n' 'INSTALL vda\r\n' \
+        '\nINSTALL vda\n' 'INSTA\000LL vda\n' '\000INSTALL vda\n' 'INSTALL vda\000\n' 'INSTALL vda' '' "INSTALL vda$long\n"; do
     prepare
-    echo "$answer" >/tmp/answer
+    # shellcheck disable=SC2059
+    printf "$answer" >/tmp/answer
     run 1 "Installation aborted. The disk was not changed."
+    grep -q -F "Not confirmed." "$out" || problem "no word about the answer"
     same_calls 2
 done
-prepare
-: >/tmp/answer
-run 1 "Installation aborted. The disk was not changed."
-same_calls 2
+# The answer cannot be compared when a tool for it fails.
+for name in xxd head; do
+    prepare
+    echo "INSTALL vda" >/tmp/answer
+    printf '#!/bin/slopsh\n# slopsh-version: 1\nexit 1\n' >"$tools/$name"
+    chmod 755 "$tools/$name"
+    status=0
+    PATH="$tools:$PATH" slopinstall </tmp/answer >"$out" 2>&1 || status=$?
+    rm "$tools/$name"
+    [ "$status" -eq 1 ] || problem "status $status without $name"
+    same_calls 2
+    checks=$((checks + 1))
+done
+
+# A medium without the complete list is refused before anything else.
+for change in 'rm /media/links' ': >/media/links' 'grep -v -F "/init " /tmp/links >/media/links'; do
+    prepare
+    eval "$change"
+    run 1 "Installation aborted. The disk was not changed."
+    same_calls 1
+done
 
 # After a failed step comes no other one, and nobody is told that Slopinux is installed.
 echo "INSTALL vda" >/tmp/answer
@@ -131,10 +160,21 @@ damaged() { # damaged COMMAND TEXT [STATUS]
         problem "no word about the disk"
     if grep -q -F "is installed" "$out"; then problem "success after a failure"; fi
 }
-damaged "rm /mnt$tree/bin/slopinit" "/mnt/init leads to nothing: $tree/bin/slopinit"
-damaged 'ln -s /nowhere /mnt/bin/spam' "/mnt/bin/spam leads to nothing: /nowhere"
+init="/init is not the link to $tree/libexec/slopsetup"
+damaged 'rm /mnt/init' "$init"
+damaged 'rm /mnt/init; : >/mnt/init' "$init"
+damaged 'rm /mnt/init; mkdir /mnt/init' "$init"
+damaged 'rm /mnt/init; ln -s nowhere /mnt/init' "$init"
+damaged "rm /mnt/init; ln -s $tree/bin/slopbox /mnt/init" "$init"
+damaged "rm /mnt/init; ln -s .$tree/libexec/slopsetup /mnt/init" "$init"
+damaged "rm /mnt$tree/libexec/slopsetup" "/init leads to nothing: $tree/libexec/slopsetup"
+damaged 'rm /mnt/bin/slopbox' "/bin/slopbox is not the link to $tree/bin/slopbox"
+damaged "rm /mnt$tree/bin/slopbox" "/bin/slopbox leads to nothing: $tree/bin/slopbox"
+damaged 'rm /mnt/bin/ls' "/bin/ls is not the link to slopbox"
+damaged 'rm /mnt/bin/ls; ln -s nowhere /mnt/bin/ls' "/bin/ls is not the link to slopbox"
+damaged 'rm -r /mnt/etc' "/etc/slop/services/enabled/getty.conf is not the link to ../available/getty.conf"
 # Ctrl-C while a tool runs. The fourth field is the parent of the tool, the installer.
 damaged 'kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"' "Installation aborted." 130
 
-[ "$checks" -eq 28 ] || problem "$checks runs, not 28"
+[ "$checks" -eq 55 ] || problem "$checks runs, not 55"
 echo "slopinstall: $checks runs"
