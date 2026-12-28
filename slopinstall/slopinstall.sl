@@ -8,7 +8,6 @@ set -eu
 disk=vda
 media=/media
 new=/mnt
-tree=/var/lib/spam/profiles/default/current/tree
 result="The disk was not changed."
 
 # However the script ends, it says how and switches off.
@@ -26,18 +25,14 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT QUIT
 
-# Slopinux has no cmp yet, so this compares two files as text, line by line.
-same() {
-    base64 "$1" >/tmp/first
-    base64 "$2" >/tmp/second
-    {
-        while read -r first <&3; do
-            read -r second <&4 && [ "$first" = "$second" ] || return 1
-        done
-        ! read -r second <&4
-    } 3</tmp/first 4</tmp/second
-}
-
+# The normal output of spam is for programs, so it is dropped below. Its errors are shown.
+# The metadata on the medium is valid for a month only. The installer's own system tries it first,
+# before the disk is written.
+key=$(cat "$media/core.sha256")
+if ! spam repo add core "$media/core" --root-sha256 "$key" >/dev/null; then
+    echo "The packages on this medium cannot be used. Is the date right? $(date)"
+    exit 1
+fi
 slopdisk check "$media/disk.img" "$disk"
 echo "Slopinux installer: all of the empty disk $disk will be used."
 printf 'Type INSTALL %s to confirm: ' "$disk"
@@ -54,19 +49,11 @@ mount -t ext4 "/dev/${disk}2" "$new"
 slopdisk grow "$new"
 
 echo "Installing the packages."
-# The normal output of these is for programs; errors are still shown.
-spam --sysroot "$new" repo add core "$media/core" \
-    --root-sha256 "$(cat "$media/core.sha256")" >/dev/null
+spam --sysroot "$new" repo add core "$media/core" --root-sha256 "$key" >/dev/null
 spam bootstrap "$new" slopbase --locked-from "$media/base.lock.json" >/dev/null
 # The repository on the medium will not be there. What the system trusts stays, so the online
 # one can only be a newer state of it.
 spam --sysroot "$new" repo remove core >/dev/null
-
-# No package can have a set-user-ID program (D-243). The link names the store from the root of the
-# new system, so it is read and not followed.
-passwd=$new$(readlink "$new$tree/libexec/passwd")
-cp "$passwd" "$new/bin/passwd"
-chmod 4755 "$new/bin/passwd"
 
 echo "Verifying the disk."
 # Read everything back from the disk itself.
@@ -75,10 +62,8 @@ slopdisk flush "$disk"
 mount -t ext4 "/dev/${disk}2" "$new"
 spam --sysroot "$new" check
 spam --sysroot "$new" list
-if ! same "$passwd" "$new/bin/passwd"; then
-    echo "The copy of passwd is not the same as in its package."
-    exit 1
-fi
+# The template has a link for each program. It names the store from the root of the new system, so it
+# is read and not followed.
 for link in "$new/init" "$new"/bin/*; do
     [ -L "$link" ] || continue
     target=$(readlink "$link")

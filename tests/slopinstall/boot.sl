@@ -15,6 +15,7 @@ problem() {
 
 # What the good run must do, in this order.
 cat >/tmp/wanted <<'END'
+spam repo add core /media/core --root-sha256 c0re
 slopdisk check /media/disk.img vda
 slopdisk write /media/disk.img vda
 mount -t ext4 /dev/vda2 /mnt
@@ -58,10 +59,7 @@ done
 prepare() {
     if [ -e /mnt ]; then rm -r /mnt; fi
     mkdir /mnt /mnt/bin
-    mkdir -p "/mnt$store/libexec" "/mnt$tree/libexec" "/mnt$tree/bin"
-    # 57 * 40 lines of 77 bytes fill whole lines of base64: more bytes then give more lines.
-    base64 /bin/slopbox | head -n 2280 >"/mnt$store/libexec/passwd"
-    ln -s "$store/libexec/passwd" "/mnt$tree/libexec/passwd"
+    mkdir -p "/mnt$tree/bin"
     ln -s "$store/bin/slopinit" "/mnt$tree/bin/slopinit"
     ln -s "$tree/bin/slopinit" /mnt/init
     ln -s slopbox /mnt/bin/ls
@@ -90,21 +88,18 @@ echo " INSTALL vda " >/tmp/answer
 prepare
 run 0 "Slopinux is installed and verified."
 same_calls "$steps"
-stat /mnt/bin/passwd | grep -q -F "(4755)" || problem "passwd is not set-user-ID"
-[ "$(tail -n 5 /mnt/bin/passwd)" = "$(tail -n 5 "/mnt$store/libexec/passwd")" ] ||
-    problem "passwd is not the one of the package"
 
 # Only the exact answer counts, apart from blanks around it, which `read` drops.
 for answer in "" "INSTALL" "install vda" "INSTALL vdb" "INSTALL vda1" "INSTALL vda vda" "INSTALL  vda" "y"; do
     prepare
     echo "$answer" >/tmp/answer
     run 1 "Installation aborted. The disk was not changed."
-    same_calls 1
+    same_calls 2
 done
 prepare
 : >/tmp/answer
 run 1 "Installation aborted. The disk was not changed."
-same_calls 1
+same_calls 2
 
 # After a failed step comes no other one, and nobody is told that Slopinux is installed.
 echo "INSTALL vda" >/tmp/answer
@@ -114,12 +109,12 @@ while read -r call <&3; do
     [ "$number" -lt "$steps" ] || break
     prepare
     echo "$number $call" >"$fail"
-    if [ "$number" -eq 1 ]; then
-        text="The disk was not changed."
-    else
-        text="The disk may have been changed."
-    fi
-    run 7 "Installation aborted. $text"
+    case $number in
+        1) run 1 "Installation aborted. The disk was not changed."
+           grep -q -F "Is the date right?" "$out" || problem "no word about the date" ;;
+        2) run 7 "Installation aborted. The disk was not changed." ;;
+        *) run 7 "Installation aborted. The disk may have been changed." ;;
+    esac
     if grep -q -F "is installed" "$out"; then problem "success after a failure"; fi
     same_calls "$number"
 done 3</tmp/wanted
@@ -136,13 +131,10 @@ damaged() { # damaged COMMAND TEXT [STATUS]
         problem "no word about the disk"
     if grep -q -F "is installed" "$out"; then problem "success after a failure"; fi
 }
-damaged 'echo more >>/mnt/bin/passwd' "The copy of passwd is not the same"
-damaged "echo more >>/mnt$store/libexec/passwd" "The copy of passwd is not the same"
-damaged ': >/mnt/bin/passwd' "The copy of passwd is not the same"
 damaged "rm /mnt$tree/bin/slopinit" "/mnt/init leads to nothing: $tree/bin/slopinit"
 damaged 'ln -s /nowhere /mnt/bin/spam' "/mnt/bin/spam leads to nothing: /nowhere"
 # Ctrl-C while a tool runs. The fourth field is the parent of the tool, the installer.
 damaged 'kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"' "Installation aborted." 130
 
-[ "$checks" -eq 30 ] || problem "$checks runs, not 30"
+[ "$checks" -eq 28 ] || problem "$checks runs, not 28"
 echo "slopinstall: $checks runs"
