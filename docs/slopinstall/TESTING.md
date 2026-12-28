@@ -1,6 +1,6 @@
 # slopinstall tests
 
-Shared rules, deadlines and quality gates: [TESTING.md](../TESTING.md).
+Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopinux/slopinux/blob/main/docs/TESTING.md).
 
 - `make slopinstall-test` (part of `make check`) — the program writes to a disk and may never run on
   the build host, so this runs its source with every function that would reach a file or the system
@@ -23,7 +23,7 @@ Shared rules, deadlines and quality gates: [TESTING.md](../TESTING.md).
 ## Suites that stay in Slopinux/slopinux
 
 They boot whole images with programs of many components, and need SlopBoot and the media tools
-([stage10](../stage10/TESTING.md)):
+([stage10](https://github.com/Slopinux/slopinux/blob/main/docs/stage10/TESTING.md)):
 
 - `run-test-stage10` boots the installer medium with disks of the wrong size, with a used one and with a
   blank one, cancels once, and compares every byte of the installed disk. It is the only test of
