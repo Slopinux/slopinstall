@@ -3,14 +3,15 @@
 [package]
 name = "slopinstall"
 version = "@VERSION@"
-description = "Installer that writes Slopinux to a blank disk"
+description = "Installer that fills a blank disk with the packages of its medium"
 license = "MIT"
 maintainer = "Slopinux"
 architecture = ["x86_64"]
 
 [dependencies]
+# Its medium has slopsh, slopbox, slopctl, slopdisk and spam (docs/slopinstall/README.md).
 runtime = []
-build = ["slopcc@>=0.1.2,<0.2.0"]
+build = []
 optional = []
 
 [source]
