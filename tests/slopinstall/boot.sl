@@ -184,8 +184,18 @@ damaged "rm /mnt$tree/bin/slopbox" "/bin/slopbox leads to nothing: $tree/bin/slo
 damaged 'rm /mnt/bin/ls' "/bin/ls is not the link to slopbox"
 damaged 'rm /mnt/bin/ls; ln -s nowhere /mnt/bin/ls' "/bin/ls is not the link to slopbox"
 damaged 'rm -r /mnt/etc' "/etc/slop/services/enabled/getty.conf is not the link to ../available/getty.conf"
-# Ctrl-C while a tool runs. The fourth field is the parent of the tool, the installer.
-damaged 'kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"' "Installation aborted." 130
+# Ctrl-C while a tool runs, a console that hangs up, and slopinit that stops the service. The fourth
+# field is the parent of the tool, the installer.
+for signal in INT HUP TERM; do
+    damaged "kill -$signal \"\$(cut -d ' ' -f 4 /proc/\$\$/stat)\"" "Installation aborted." 130
+done
+# Nobody can read what it says: it does not ask, but it still switches off.
+prepare
+status=0
+PATH="$tools:$PATH" slopinstall </tmp/answer >/dev/full 2>&1 || status=$?
+[ "$status" -ne 0 ] || problem "status 0 without a console"
+same_calls 2
+checks=$((checks + 1))
 
-[ "$checks" -eq 60 ] || problem "$checks runs, not 60"
+[ "$checks" -eq 63 ] || problem "$checks runs, not 63"
 echo "slopinstall: $checks runs"

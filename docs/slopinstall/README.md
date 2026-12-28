@@ -29,10 +29,10 @@ packages on its medium, without a network. The decision behind it is
 4. `slopdisk write` writes the template and compares it. The ext4 is mounted and grows to the whole disk.
 5. `spam bootstrap` installs `slopbase` exactly as the lock says. The repository on the medium is then removed from
    the new system, but SPAM keeps what it trusts: the online `core` can only be a newer state of it.
-6. The disk is unmounted, the cache is dropped, and everything is read again from the disk: `spam check`, and every
-   link of the list. It must have the same target, and if that is in the SPAM profile, it must be there. SPAM does not
+6. The disk is unmounted, the cache is dropped, and the packages and the links are read again from the disk: `spam check`,
+   and every link of the list. It must have the same target, and if that is in the SPAM profile, it must be there. SPAM does not
    know these links, and without `/init` the disk would not boot.
-7. The computer switches off, also after an error or Ctrl-C.
+7. The computer switches off, also after an error or Ctrl-C, or when the console hangs up.
 
 If something fails, no later step runs. The last message then says whether the disk may have been changed. In that case
 it must be empty again before the next try, and Slopinux has no tool for that yet.
