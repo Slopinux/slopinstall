@@ -1,10 +1,10 @@
-# stage10-install tests
+# slopinstall tests
 
 Shared rules, deadlines and quality gates: [TESTING.md](../TESTING.md).
 
-- `make stage10-install-test` (part of `make check`) — the program writes to a disk and may never run on
+- `make slopinstall-test` (part of `make check`) — the program writes to a disk and may never run on
   the build host, so this runs its source with every function that would reach a file or the system
-  replaced (`tests/stage10-install/steps.c`): the image and the disk exist only as positions. Before
+  replaced (`tests/slopinstall/steps.c`): the image and the disk exist only as positions. Before
   it starts, its object file must not use any other function of the C library than a short list of
   harmless ones, nor have a `syscall`, `sysenter` or `int $0x80` of its own, so a new system call in
   the program cannot reach the host unless it is hidden from `objdump` on purpose. Small programs
@@ -15,8 +15,8 @@ Shared rules, deadlines and quality gates: [TESTING.md](../TESTING.md).
   answer, the comparison must come after the cache flush, and no failure may be called an
   installation. As another process than PID 1 it must do nothing.
 - In its own repository `make run-tests` boots the program twice in QEMU:
-  `boot-test-stage10-install` has only the program, as `/init`, which gives up without an image and a disk and powers off, and
-  `boot-test-stage10-install-refused` runs `tests/stage10-install/boot.sl`: root starts the program in
+  `boot-test-slopinstall` has only the program, as `/init`, which gives up without an image and a disk and powers off, and
+  `boot-test-slopinstall-refused` runs `tests/slopinstall/boot.sl`: root starts the program in
   a running Slopinux and it does nothing.
   Here `make run-test-sdk` runs both.
 

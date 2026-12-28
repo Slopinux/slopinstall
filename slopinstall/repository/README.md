@@ -1,4 +1,4 @@
-# stage10-install
+# slopinstall
 
 The installer of [Slopinux](https://github.com/Slopinux/slopinux). On the installation medium it
 is the only program: it writes the disk image `/disk.img` to `/dev/vda`, reads it back, compares it
@@ -8,8 +8,8 @@ Linux kernel.
 
 The package has the program in `libexec/`, because it is no command: it is `/init` of an image that
 `Slopinux/slopinux` builds, and does nothing when it is started in any other way.
-[docs/stage10-install/STATUS.md](docs/stage10-install/STATUS.md) has its state and limits, and
-[docs/stage10-install/TESTING.md](docs/stage10-install/TESTING.md) says what is tested here and what only with a
+[docs/slopinstall/STATUS.md](docs/slopinstall/STATUS.md) has its state and limits, and
+[docs/slopinstall/TESTING.md](docs/slopinstall/TESTING.md) says what is tested here and what only with a
 whole image there. Never start it on a real computer to try it.
 
 [CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and release it.

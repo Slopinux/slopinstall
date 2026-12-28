@@ -1,10 +1,10 @@
 /*
- * stage10-install without a disk, for test_install.py: the program's own source, with every
+ * slopinstall without a disk, for test_install.py: the program's own source, with every
  * function that would reach a file or the system replaced. The image and the disk exist only as
  * positions: each block of the image has its number in it, and a write to the disk must be that
  * of the image at the same position. So it is safe on the build host. Only standard input is real.
  *
- * usage: stage10-install-steps PID [FAILING]
+ * usage: slopinstall-steps PID [FAILING]
  *   PID      1, or something else to run it as another process
  *   FAILING  what is wrong: a word of the calls to `wrong` below, or `message` and how the
  *            text begins that cannot be written
@@ -232,7 +232,7 @@ static unsigned int test_sleep(unsigned int seconds)
 #define fsync test_fsync
 #define slop_reboot test_reboot
 #define sleep test_sleep
-#include "../../stage10-install/install.c"
+#include "../../slopinstall/install.c"
 #undef main
 
 int main(int argc, char *argv[])

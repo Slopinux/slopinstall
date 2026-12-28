@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""What stage10-install refuses, and that it writes nothing before the answer, on the host.
+"""What slopinstall refuses, and that it writes nothing before the answer, on the host.
 
 The program itself is /init of the installation medium, writes to a disk and never runs here.
-stage10-install-steps is its source with every function that reaches a file or the system
+slopinstall-steps is its source with every function that reaches a file or the system
 replaced (steps.c). Before it runs, its object file must not use any other function than those
 below, nor call the kernel itself.
 
@@ -31,7 +31,7 @@ def check(ok, what):
     global checks
     checks += 1
     if not ok:
-        sys.exit(f"stage10-install-test: FAIL: {what}")
+        sys.exit(f"slopinstall-test: FAIL: {what}")
 
 
 def reaches(path):
@@ -125,7 +125,7 @@ def main():
           and found[2].endswith(f"{ABORTED}Poweroff failed\n"), f"no power off: {found}")
     found = run(ANSWER, pid=7)
     check(found == (1, [], ""), f"not as PID 1: {found}")
-    print(f"stage10-install-test: PASS ({checks} checks)")
+    print(f"slopinstall-test: PASS ({checks} checks)")
 
 
 if __name__ == "__main__":
