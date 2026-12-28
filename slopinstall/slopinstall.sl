@@ -3,12 +3,14 @@
 # The installer of a Slopinux medium: fills an empty disk with the packages on the medium
 # (docs/slopinstall/README.md). slopinit starts it on the medium's console. Nothing is written
 # before the exact answer, and nothing on the new disk is run.
-set -eu
+set -eu -o pipefail
 
 disk=vda
 media=/media
 new=/mnt
 result="The disk was not changed."
+line_end='
+'
 
 # However the script ends, it says how and switches off.
 finish() {
@@ -48,7 +50,7 @@ slopdisk check "$media/disk.img" "$disk"
 wanted=$(echo "INSTALL $disk" | xxd -p)
 echo "Slopinux installer: all of the empty disk $disk will be used."
 printf 'Type INSTALL %s to confirm: ' "$disk"
-answer=$(head -n 1 | xxd -p -l 64)
+answer=$(head -n 1 | xxd -p -l 64) || answer=
 if [ "$answer" != "$wanted" ]; then
     echo "Not confirmed."
     exit 1
@@ -77,7 +79,9 @@ spam --sysroot "$new" list
 # SPAM knows only its own files, so the links of the template are checked here. A target is from the
 # root of the new system: it is read and not followed. Those in the profile have to be there.
 while read -r link target; do
-    if [ "$(readlink "$new$link")" != "$target" ]; then
+    # $(...) drops all line ends at the end, but one can belong to the target. The point keeps them.
+    found=$(readlink "$new$link" && printf .) || found=
+    if [ "$found" != "$target$line_end." ]; then
         echo "$link is not the link to $target."
         exit 1
     fi

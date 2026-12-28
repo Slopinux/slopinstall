@@ -108,18 +108,22 @@ for answer in '\n' 'INSTALL\n' 'install vda\n' 'INSTALL vdb\n' 'INSTALL vda1\n' 
     grep -q -F "Not confirmed." "$out" || problem "no word about the answer"
     same_calls 2
 done
-# The answer cannot be compared when a tool for it fails.
+# broken NAME COMMAND: replaces a tool of /bin until `repair`.
+broken() {
+    printf '#!/bin/slopsh\n# slopsh-version: 1\n%s\n' "$2" >"$tools/$1"
+    chmod 755 "$tools/$1"
+}
+repair() { rm "$tools/$1"; }
+# The answer cannot be compared when a tool for it fails, not even after the right output.
+echo "INSTALL vda" >/tmp/answer
 for name in xxd head; do
-    prepare
-    echo "INSTALL vda" >/tmp/answer
-    printf '#!/bin/slopsh\n# slopsh-version: 1\nexit 1\n' >"$tools/$name"
-    chmod 755 "$tools/$name"
-    status=0
-    PATH="$tools:$PATH" slopinstall </tmp/answer >"$out" 2>&1 || status=$?
-    rm "$tools/$name"
-    [ "$status" -eq 1 ] || problem "status $status without $name"
-    same_calls 2
-    checks=$((checks + 1))
+    for command in "exit 1" "/bin/$name \"\$@\"; exit 1"; do
+        prepare
+        broken "$name" "$command"
+        run 1 "Installation aborted. The disk was not changed."
+        repair "$name"
+        same_calls 2
+    done
 done
 
 # A medium without the complete list is refused before anything else.
@@ -167,6 +171,13 @@ damaged 'rm /mnt/init; mkdir /mnt/init' "$init"
 damaged 'rm /mnt/init; ln -s nowhere /mnt/init' "$init"
 damaged "rm /mnt/init; ln -s $tree/bin/slopbox /mnt/init" "$init"
 damaged "rm /mnt/init; ln -s .$tree/libexec/slopsetup /mnt/init" "$init"
+line_end='
+'
+damaged "rm /mnt/init; ln -s '$tree/libexec/slopsetup$line_end' /mnt/init" "$init"
+damaged "rm /mnt/bin/ls; ln -s 'slopbox$line_end' /mnt/bin/ls" "/bin/ls is not the link to slopbox"
+broken readlink '/bin/readlink "$@"; exit 7'
+damaged ':' "/bin/ls is not the link to slopbox"
+repair readlink
 damaged "rm /mnt$tree/libexec/slopsetup" "/init leads to nothing: $tree/libexec/slopsetup"
 damaged 'rm /mnt/bin/slopbox' "/bin/slopbox is not the link to $tree/bin/slopbox"
 damaged "rm /mnt$tree/bin/slopbox" "/bin/slopbox leads to nothing: $tree/bin/slopbox"
@@ -176,5 +187,5 @@ damaged 'rm -r /mnt/etc' "/etc/slop/services/enabled/getty.conf is not the link 
 # Ctrl-C while a tool runs. The fourth field is the parent of the tool, the installer.
 damaged 'kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"' "Installation aborted." 130
 
-[ "$checks" -eq 55 ] || problem "$checks runs, not 55"
+[ "$checks" -eq 60 ] || problem "$checks runs, not 60"
 echo "slopinstall: $checks runs"
