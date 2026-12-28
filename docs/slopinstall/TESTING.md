@@ -14,11 +14,11 @@ Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopi
   read, write, `fsync`, cache flush, comparison and `close`. Nothing may be written before the right
   answer, the comparison must come after the cache flush, and no failure may be called an
   installation. As another process than PID 1 it must do nothing.
-- In its own repository `make run-tests` boots the program twice in QEMU:
+- `make run-tests` boots the program twice in QEMU:
   `boot-test-slopinstall` has only the program, as `/init`, which gives up without an image and a disk and powers off, and
   `boot-test-slopinstall-refused` runs `tests/slopinstall/boot.sl`: root starts the program in
   a running Slopinux and it does nothing.
-  Here `make run-test-sdk` runs both.
+  In Slopinux/slopinux `make run-test-sdk` runs both too.
 
 ## Suites that stay in Slopinux/slopinux
 
