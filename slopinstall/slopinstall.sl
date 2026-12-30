@@ -106,14 +106,15 @@ if [ -z "$disk" ]; then
 fi
 
 echo "Preparing the disk $disk."
-changed="The disk may have been changed. It must be empty again before the next try."
+unchanged=$result
+# From here on, also if a signal ends this while slopdisk writes.
+result="The disk may have been changed. It must be empty again before the next try."
 # It checks first that the disk is empty, and its status is 1 if it has not written anything.
 slopdisk write "$media/disk.img" "$disk" || {
     status=$?
-    [ "$status" -eq 1 ] || result=$changed
+    [ "$status" -ne 1 ] || result=$unchanged
     exit "$status"
 }
-result=$changed
 case $disk in
     *[0-9]) part=/dev/${disk}p ;;  # nvme0n1p1
     *) part=/dev/$disk ;;

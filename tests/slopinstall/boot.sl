@@ -76,10 +76,12 @@ if [ "$(cat /tmp/fail)" = "$(($(wc -l </tmp/log))) $call" ]; then
     echo "replaced tool: $call failed" >&2
     exit "$(cat /tmp/status)"
 fi
-# After a write the disk may give back something else.
-if [ "$call" = "slopdisk flush vda" ]; then
-    . /tmp/damage
-fi
+case $call in
+    # A signal can come while the disk is written.
+    "slopdisk write "*) . /tmp/during ;;
+    # After a write the disk may give back something else.
+    "slopdisk flush vda") . /tmp/damage ;;
+esac
 END
 chmod 755 "$tools/slopdisk"
 for name in mount umount spam slopctl; do
@@ -102,6 +104,7 @@ prepare() {
     : >"$log"
     : >"$fail"
     : >"$damage"
+    : >/tmp/during
 }
 
 # run STATUS TEXT: the script with the answer in /tmp/answer.
@@ -296,6 +299,13 @@ damaged "$(at 9 'echo "root=/dev/vda2 rw" >/mnt/slopboot.conf')" "The boot entry
 damaged "$(at 16 'echo old >/mnt/slopboot.conf')" "The disk does not have the boot entry that was written to it."
 [ -e /mnt/EFI/BOOT/BOOTX64.NEW ] || problem "a disk without its boot entry can start"
 damaged "$(at 19 'rm /mnt/EFI/BOOT/BOOTX64.EFI')" "The disk does not have its loader."
+# The same while slopdisk writes the disk. It is written then, whatever status comes after it.
+for signal in INT HUP TERM; do
+    prepare
+    echo "kill -$signal \"\$(cut -d ' ' -f 4 /proc/\$\$/stat)\"" >/tmp/during
+    run 130 "Installation aborted. The disk may have been changed."
+    same_calls 2
+done
 # Ctrl-C while a tool runs, a console that hangs up, and slopinit that stops the service. The fourth
 # field is the parent of the tool, the installer.
 for signal in INT HUP TERM; do
@@ -309,5 +319,5 @@ PATH="$tools:$PATH" slopinstall </tmp/answer >/dev/full 2>&1 || status=$?
 same_calls 1
 checks=$((checks + 1))
 
-[ "$checks" -eq 88 ] || problem "$checks runs, not 88"
+[ "$checks" -eq 91 ] || problem "$checks runs, not 91"
 echo "slopinstall: $checks runs"
