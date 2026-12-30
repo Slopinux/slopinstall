@@ -3,11 +3,13 @@
 Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopinux/slopinux/blob/main/docs/TESTING.md).
 
 - `make run-tests` boots `boot-test-slopinstall` (`tests/slopinstall/boot.sl`) in QEMU. The real script runs there
-  66 times with replaced `slopdisk`, `mount`, `umount`, `spam` and `slopctl`, which only write down their calls. The
-  cases: the good run with every call in its order; 21 wrong or missing answers, among them blanks, NUL bytes, a
+  88 times with replaced `slopdisk`, `mount`, `umount`, `spam` and `slopctl`, which only write down their calls. The
+  cases: the good run with every call in its order, the boot entry and the loader after it; that it waits for Enter at the end;
+  computers with several disks, without one and with too little memory; 21 wrong or missing answers, among them blanks, NUL bytes, a
   line without its end and a very long one; a question or a tool that fails, also after the right output; Ctrl-C
-  right after the question; a medium without the complete list of the links; a failure of each of the 15 calls;
-  fourteen kinds of missing or wrong links on the disk; Ctrl-C, a hang-up and SIGTERM while a tool runs; and output
+  right after the question; a medium without the complete list of the links; a failure of each of the 22 calls, before
+  the last of which the disk may not start; fourteen kinds of missing or wrong links on the disk, and a boot partition that does
+  not keep what was written; Ctrl-C, a hang-up and SIGTERM while a tool runs; and output
   that nobody can read. After a failure no other tool may run except the one that switches off, and the script may
   not say that Slopinux is installed.
 - `make check` has no host test: the script would call the tools of the build computer.
