@@ -4,7 +4,8 @@ Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopi
 
 - `make run-tests` boots `boot-test-slopinstall` (`tests/slopinstall/boot.sl`) in QEMU. The real script runs there
   88 times with replaced `slopdisk`, `mount`, `umount`, `spam` and `slopctl`, which only write down their calls. The
-  cases: the good run with every call in its order, the boot entry and the loader after it; that it waits for Enter at the end;
+  cases: the good run with every call in its order, the boot entry and the loader after it; that it waits for Enter at the end,
+  and that Enter pressed before a question is no answer to it;
   computers with several disks, without one and with too little memory; 21 wrong or missing answers, among them blanks, NUL bytes, a
   line without its end and a very long one; a question or a tool that fails, also after the right output; Ctrl-C
   right after the question; a medium without the complete list of the links; a failure of each of the 22 calls, before

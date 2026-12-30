@@ -12,6 +12,18 @@ person=yes  # who reads the last message
 line_end='
 '
 
+# What was typed before a question is no answer to it, for example Enter while the packages are installed. `cat`
+# takes it for a second. A file is an answer that somebody has prepared.
+drop_input() {
+    if [ -f /proc/self/fd/0 ]; then return 0; fi
+    exec 3<&0
+    cat <&3 >/dev/null 2>&1 &
+    exec 3<&-
+    sleep 1
+    kill "$!" 2>/dev/null || true  # it has ended if there is no more input at all
+    wait "$!" || true
+}
+
 # However the script ends, it says how and switches off.
 finish() {
     status=$?
@@ -23,8 +35,9 @@ finish() {
     else
         echo "Slopinux is installed and verified. Remove the medium and boot the disk."
     fi
-    if [ -n "$person" ] && printf 'Press Enter to switch the computer off: '; then
-        head -n 1 >/dev/null
+    if [ -n "$person" ]; then
+        drop_input
+        if printf 'Press Enter to switch the computer off: '; then head -n 1 >/dev/null; fi
     fi
     # slopinit ends slopctl too, so its status can only be wrong if the computer is still on after a while.
     slopctl poweroff || { sleep 10; echo "Switch the computer off now."; }
@@ -84,6 +97,7 @@ case $disks in
     *"$line_end"*) wanted="and the name of the disk" ;;
     *) wanted=${disks%% *} ;;
 esac
+drop_input
 # `read` drops blanks around the answer and NUL bytes, and after Ctrl-C it waits for the end of the line.
 # So this compares the bytes, with the end of the line. 64 are enough to see that a line is longer.
 # The question comes from the process that Ctrl-C ends. If the script itself asked, a Ctrl-C before `head`

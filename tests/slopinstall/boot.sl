@@ -134,12 +134,32 @@ if grep -q -F "Switch the computer off now." "$out"; then problem "it does not w
 $booted" ] || problem "the boot entry: $(cat /mnt/slopboot.conf)"
 [ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "the loader: $(ls /mnt/EFI/BOOT)"
 
-# The computer stays on until somebody has read the last message, also after a Ctrl-C there.
+# The computer stays on until somebody has read the last message. Enter counts only after the question: it is no
+# answer when it was pressed before the first one, and it does not switch off when it was pressed during the installation.
+shown() { # waits until the script has written TEXT
+    tries=0
+    while [ "$tries" -lt 20 ]; do
+        if grep -q -F "$1" "$out"; then return 0; fi
+        tries=$((tries + 1))
+        sleep 1
+    done
+    echo "not shown: $1" >>/tmp/while
+}
 prepare
+echo "sleep 3" >/tmp/during
+: >/tmp/while
+: >"$out"
 {
+    echo
+    echo
+    shown "Type INSTALL vda to confirm: "
     echo "INSTALL vda"
-    sleep 4
-    { tail -n 1 "$log"; tail -n 1 "$out"; } >/tmp/while
+    shown "Preparing the disk vda."
+    echo
+    echo
+    shown "Press Enter to switch the computer off: "
+    sleep 2
+    { tail -n 1 "$log"; tail -n 1 "$out"; } >>/tmp/while
     echo
 } | PATH="$tools:$PATH" slopinstall >"$out" 2>&1
 [ "$(cat /tmp/while)" = "umount /mnt
