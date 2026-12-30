@@ -16,9 +16,9 @@ Only verified facts, current state only: replace outdated text, do not add a log
 - **State:** INTEGRATION-TESTED
 - **Implemented:** the installer as a `slopsh` script ([README.md](README.md)). Version 0.1.0 was a C program that copied
   a whole disk image (D-228), and the media that Slopinux/slopinux builds still have that one.
-- **Missing:** a choice of the disk
+- **Missing:** erasing a disk that is not empty
 - **Builds:** `make slopinstall`; package `slopinstall` with `libexec/slopinstall`
-- **Tests:** `boot-test-slopinstall` 66 runs PASS 2026-12-28. With a whole medium, built in Slopinux/slopinux, it
+- **Tests:** `boot-test-slopinstall` 91 runs PASS 2026-12-30. Version 0.2.0 with a whole medium, built in Slopinux/slopinux, it
   installed a blank virtual disk without network. That system booted, was upgraded, rolled back and booted again
   (`run-test-medium` there).
 - **Known problems:** see below

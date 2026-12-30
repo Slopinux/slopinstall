@@ -5,10 +5,10 @@
 # before the exact answer, and nothing on the new disk is run.
 set -eu -o pipefail
 
-disk=vda
 media=/media
 new=/mnt
 result="The disk was not changed."
+person=yes  # who reads the last message
 line_end='
 '
 
@@ -16,17 +16,30 @@ line_end='
 finish() {
     status=$?
     trap - EXIT
+    trap '' INT QUIT  # only Enter counts now
     set +e  # without a console nothing can be written, but the computer is still switched off
     if [ "$status" -ne 0 ]; then
         echo "Installation aborted. $result"
     else
         echo "Slopinux is installed and verified. Remove the medium and boot the disk."
     fi
-    slopctl poweroff || echo "Switch the computer off now."
+    if [ -n "$person" ] && printf 'Press Enter to switch the computer off: '; then
+        head -n 1 >/dev/null
+    fi
+    # slopinit ends slopctl too, so its status can only be wrong if the computer is still on after a while.
+    slopctl poweroff || { sleep 10; echo "Switch the computer off now."; }
     exit "$status"
 }
 trap finish EXIT
-trap 'exit 130' HUP INT QUIT TERM
+trap 'exit 130' INT QUIT
+trap 'person=; exit 130' HUP TERM  # nobody is there any more, or slopinit already stops everything
+
+# The packages are in memory too. With less, SPAM would only say that there is no space.
+read -r _ memory _ </proc/meminfo
+if [ "$memory" -lt 330000 ]; then
+    echo "This computer has too little memory: $((memory / 1024)) MiB for programs. The installer needs 384 MiB."
+    exit 1
+fi
 
 # The normal output of spam is for programs, so it is dropped below. Its errors are shown.
 # The metadata on the medium is valid for a month only. The installer's own system tries it first,
@@ -45,27 +58,68 @@ case $links in
         exit 1
         ;;
 esac
-slopdisk check "$media/disk.img" "$disk"
+
+# The whole disks of this computer, for example "sda 122104 MiB QEMU HARDDISK".
+disks() {
+    for path in /sys/block/*; do
+        name=${path##*/} model=
+        case $name in
+            loop* | ram* | zram* | sr* | fd* | nbd* | dm* | md* | mmcblk*boot* | mmcblk*rpmb) continue ;;
+        esac
+        read -r sectors <"$path/size"
+        [ "$sectors" -gt 0 ] || continue  # a card reader without a card
+        if [ -r "$path/device/model" ]; then read -r model <"$path/device/model"; fi
+        echo "$name $((sectors / 2048)) MiB $model"
+    done
+}
+disks=$(disks)
+if [ -z "$disks" ]; then
+    echo "This computer has no disk that Slopinux knows."
+    exit 1
+fi
+echo "The disks of this computer:"
+echo "$disks"
+echo "Slopinux installer: all of one empty disk will be used."
+case $disks in
+    *"$line_end"*) wanted="and the name of the disk" ;;
+    *) wanted=${disks%% *} ;;
+esac
 # `read` drops blanks around the answer and NUL bytes, and after Ctrl-C it waits for the end of the line.
 # So this compares the bytes, with the end of the line. 64 are enough to see that a line is longer.
 # The question comes from the process that Ctrl-C ends. If the script itself asked, a Ctrl-C before `head`
 # has started would only count after the end of the line, as it still does just before the question. A
 # question that could not be shown counts as no answer.
-wanted=$(echo "INSTALL $disk" | xxd -p)
-echo "Slopinux installer: all of the empty disk $disk will be used."
 answer=$({
-    printf 'Type INSTALL %s to confirm: ' "$disk" >&2 &&
+    printf 'Type INSTALL %s to confirm: ' "$wanted" >&2 &&
     head -n 1
-} | xxd -p -l 64) || answer=
-if [ "$answer" != "$wanted" ]; then
+} | xxd -p -l 64) || answer=none
+disk=
+while read -r name _; do
+    wanted=$(echo "INSTALL $name" | xxd -p)
+    if [ "$answer" = "$wanted" ]; then disk=$name; fi
+done <<END
+$disks
+END
+if [ -z "$disk" ]; then
     echo "Not confirmed."
     exit 1
 fi
 
-echo "Preparing the disk."
+echo "Preparing the disk $disk."
+unchanged=$result
+# From here on, also if a signal ends this while slopdisk writes.
 result="The disk may have been changed. It must be empty again before the next try."
-slopdisk write "$media/disk.img" "$disk"
-mount -t ext4 "/dev/${disk}2" "$new"
+# It checks first that the disk is empty, and its status is 1 if it has not written anything.
+slopdisk write "$media/disk.img" "$disk" || {
+    status=$?
+    [ "$status" -ne 1 ] || result=$unchanged
+    exit "$status"
+}
+case $disk in
+    *[0-9]) part=/dev/${disk}p ;;  # nvme0n1p1
+    *) part=/dev/$disk ;;
+esac
+mount -t ext4 "${part}2" "$new"
 slopdisk grow "$new"
 
 echo "Installing the packages."
@@ -79,7 +133,7 @@ echo "Verifying the disk."
 # Read everything back from the disk itself.
 umount "$new"
 slopdisk flush "$disk"
-mount -t ext4 "/dev/${disk}2" "$new"
+mount -t ext4 "${part}2" "$new"
 spam --sysroot "$new" check
 spam --sysroot "$new" list
 # SPAM knows only its own files, so the links of the template are checked here. A target is from the
@@ -102,4 +156,41 @@ while read -r link target; do
 done <<END
 $links
 END
+umount "$new"
+
+echo "Making the disk startable."
+# The template has its loader under another name. So a disk that is not finished does not start, and the computer
+# goes on to the medium. The kernel finds the disk by the identifier that `slopdisk write` has given to it.
+bytes=$(xxd -p -c 1 -s 440 -l 4 "/dev/$disk")
+{ read -r a; read -r b; read -r c; read -r d; } <<END
+$bytes
+END
+mount -t vfat "${part}1" "$new"
+options=
+{ read -r title && read -r mode && read -r options; } <"$new/slopboot.conf" || true  # the next lines see it
+case $options in
+    *" root=PARTUUID="????????"-02 "*) ;;
+    *)
+        echo "The boot entry of this medium does not name its disk: $options"
+        exit 1
+        ;;
+esac
+options="${options%%PARTUUID=*}PARTUUID=$d$c$b$a-02 ${options#*PARTUUID=* }"
+entry="$title$line_end$mode$line_end$options"
+echo "$entry" >"$new/slopboot.conf"
+umount "$new"
+slopdisk flush "$disk"
+mount -t vfat "${part}1" "$new"
+if [ "$(cat "$new/slopboot.conf")" != "$entry" ]; then
+    echo "The disk does not have the boot entry that was written to it."
+    exit 1
+fi
+mv "$new/EFI/BOOT/BOOTX64.NEW" "$new/EFI/BOOT/BOOTX64.EFI"
+umount "$new"
+slopdisk flush "$disk"
+mount -t vfat -o ro "${part}1" "$new"
+if ! [ -s "$new/EFI/BOOT/BOOTX64.EFI" ]; then
+    echo "The disk does not have its loader."
+    exit 1
+fi
 umount "$new"

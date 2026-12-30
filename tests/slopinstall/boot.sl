@@ -16,7 +16,6 @@ problem() {
 # What the good run must do, in this order.
 cat >/tmp/wanted <<'END'
 spam repo add core /media/core --root-sha256 c0re
-slopdisk check /media/disk.img vda
 slopdisk write /media/disk.img vda
 mount -t ext4 /dev/vda2 /mnt
 slopdisk grow /mnt
@@ -29,8 +28,35 @@ mount -t ext4 /dev/vda2 /mnt
 spam --sysroot /mnt check
 spam --sysroot /mnt list
 umount /mnt
+mount -t vfat /dev/vda1 /mnt
+umount /mnt
+slopdisk flush vda
+mount -t vfat /dev/vda1 /mnt
+umount /mnt
+slopdisk flush vda
+mount -t vfat -o ro /dev/vda1 /mnt
+umount /mnt
 slopctl poweroff
 END
+
+# The computer that the script sees. The disk and its identifier are a file.
+computer() { # computer MEMORY DISK...
+    printf 'MemTotal:       %s kB\nMemFree:  1 kB\n' "$1" >/tmp/meminfo
+    shift
+    rm -rf /tmp/block/*  # and not the directory, which is mounted
+    for name in "$@" loop0 sr0; do
+        mkdir -p "/tmp/block/$name"
+        echo 4194304 >"/tmp/block/$name/size"
+    done
+}
+mkdir /tmp/block
+: >/tmp/meminfo
+mount -o bind /tmp/meminfo /proc/meminfo
+mount -o bind /tmp/block /sys/block
+computer 400000 vda
+printf '%440s\001\002\003\253' "" >/dev/vda
+entry='some.thing="0 7" console=tty0 root=PARTUUID=51090151-02 rw init=/init'
+booted='some.thing="0 7" console=tty0 root=PARTUUID=ab030201-02 rw init=/init'
 
 mkdir "$tools" /media
 echo c0re >/media/core.sha256
@@ -48,12 +74,14 @@ echo "$call" >>/tmp/log
 # "3 mount ..." fails the third call.
 if [ "$(cat /tmp/fail)" = "$(($(wc -l </tmp/log))) $call" ]; then
     echo "replaced tool: $call failed" >&2
-    exit 7
+    exit "$(cat /tmp/status)"
 fi
-# After the last write the disk may give back something else.
-if [ "$call" = "slopdisk flush vda" ]; then
-    . /tmp/damage
-fi
+case $call in
+    # A signal can come while the disk is written.
+    "slopdisk write "*) . /tmp/during ;;
+    # After a write the disk may give back something else.
+    "slopdisk flush vda") . /tmp/damage ;;
+esac
 END
 chmod 755 "$tools/slopdisk"
 for name in mount umount spam slopctl; do
@@ -64,6 +92,10 @@ done
 # A new system as `spam bootstrap` leaves it on the disk.
 prepare() {
     if [ -e /mnt ]; then rm -r /mnt; fi
+    mkdir -p /mnt/EFI/BOOT
+    echo loader >/mnt/EFI/BOOT/BOOTX64.NEW
+    printf 'Slopinux\n0\n%s\n' "$entry" >/mnt/slopboot.conf
+    echo 7 >/tmp/status
     mkdir -p /mnt/bin /mnt/etc/slop/services/enabled "/mnt$tree/bin" "/mnt$tree/libexec"
     ln -s "$store/bin/slopbox" "/mnt$tree/bin/slopbox"
     ln -s "$store/libexec/slopsetup" "/mnt$tree/libexec/slopsetup"
@@ -72,6 +104,7 @@ prepare() {
     : >"$log"
     : >"$fail"
     : >"$damage"
+    : >/tmp/during
 }
 
 # run STATUS TEXT: the script with the answer in /tmp/answer.
@@ -94,6 +127,25 @@ echo "INSTALL vda" >/tmp/answer
 prepare
 run 0 "Slopinux is installed and verified."
 same_calls "$steps"
+if grep -q -F "Switch the computer off now." "$out"; then problem "it does not wait for slopinit"; fi
+# The disk starts now, with its own identifier in the boot entry.
+[ "$(cat /mnt/slopboot.conf)" = "Slopinux
+0
+$booted" ] || problem "the boot entry: $(cat /mnt/slopboot.conf)"
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "the loader: $(ls /mnt/EFI/BOOT)"
+
+# The computer stays on until somebody has read the last message, also after a Ctrl-C there.
+prepare
+{
+    echo "INSTALL vda"
+    sleep 4
+    { tail -n 1 "$log"; tail -n 1 "$out"; } >/tmp/while
+    echo
+} | PATH="$tools:$PATH" slopinstall >"$out" 2>&1
+[ "$(cat /tmp/while)" = "umount /mnt
+Press Enter to switch the computer off: " ] || problem "while it should wait: $(cat /tmp/while)"
+same_calls "$steps"
+checks=$((checks + 1))
 
 # Only the exact answer counts: these bytes and the end of the line. The formats are for printf. The
 # last one is a line of 9000 bytes that starts with the right answer.
@@ -106,7 +158,7 @@ for answer in '\n' 'INSTALL\n' 'install vda\n' 'INSTALL vdb\n' 'INSTALL vda1\n' 
     printf "$answer" >/tmp/answer
     run 1 "Installation aborted. The disk was not changed."
     grep -q -F "Not confirmed." "$out" || problem "no word about the answer"
-    same_calls 2
+    same_calls 1
 done
 # broken NAME COMMAND: replaces a tool of /bin until `repair`.
 broken() {
@@ -123,7 +175,7 @@ for name in xxd head printf; do
         broken "$name" "$command"
         run 1 "Installation aborted. The disk was not changed."
         repair "$name"
-        same_calls 2
+        same_calls 1
     done
 done
 
@@ -133,7 +185,7 @@ prepare
 broken printf '/bin/printf "$@"; kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"'
 run 1 "Not confirmed."
 repair printf
-same_calls 2
+same_calls 1
 
 # A medium without the complete list is refused before anything else.
 for change in 'rm /media/links' ': >/media/links' 'grep -v -F "/init " /tmp/links >/media/links'; do
@@ -154,15 +206,63 @@ while read -r call <&3; do
     case $number in
         1) run 1 "Installation aborted. The disk was not changed."
            grep -q -F "Is the date right?" "$out" || problem "no word about the date" ;;
-        2) run 7 "Installation aborted. The disk was not changed." ;;
         *) run 7 "Installation aborted. The disk may have been changed." ;;
     esac
     if grep -q -F "is installed" "$out"; then problem "success after a failure"; fi
+    [ -e /mnt/EFI/BOOT/BOOTX64.NEW ] || [ "$number" -ge 18 ] || problem "an unfinished disk can start"
     same_calls "$number"
 done 3</tmp/wanted
 prepare
 echo "$steps slopctl poweroff" >"$fail"
+broken sleep 'echo "$*" >/tmp/slept'
 run 0 "Switch the computer off now."
+repair sleep
+[ "$(cat /tmp/slept)" = 10 ] || problem "it does not wait for slopinit"
+# slopdisk says with its status whether it has written anything: 1 for a disk that is not empty.
+prepare
+echo "2 slopdisk write /media/disk.img vda" >"$fail"
+echo 1 >/tmp/status
+run 1 "Installation aborted. The disk was not changed."
+same_calls 2
+
+# Other computers. With several disks the answer names one of them, and only one that is in the list.
+several() { # several STATUS ANSWER
+    prepare
+    echo "$2" >/tmp/answer
+    run "$1" "Type INSTALL and the name of the disk to confirm: "
+}
+computer 400000 mmcblk0 mmcblk0boot0 nvme0n1 sda
+mkdir /tmp/block/sda/device
+echo "QEMU HARDDISK   " >/tmp/block/sda/device/model
+echo 0 >/tmp/block/mmcblk0/size
+printf '%440s\001\002\003\253' "" >/dev/nvme0n1
+for answer in "INSTALL" "INSTALL vda" "INSTALL mmcblk0" "INSTALL loop0" "INSTALL mmcblk0boot0" "INSTALL sd" "INSTALL sda nvme0n1"; do
+    several 1 "$answer"
+    grep -q -F "Not confirmed." "$out" || problem "no word about the answer $answer"
+    same_calls 1
+done
+[ "$(grep -F " MiB" "$out")" = "nvme0n1 2048 MiB 
+sda 2048 MiB QEMU HARDDISK" ] || problem "the list of the disks"
+several 0 "INSTALL nvme0n1"
+[ "$(grep -F nvme "$log")" = "slopdisk write /media/disk.img nvme0n1
+mount -t ext4 /dev/nvme0n1p2 /mnt
+slopdisk flush nvme0n1
+mount -t ext4 /dev/nvme0n1p2 /mnt
+mount -t vfat /dev/nvme0n1p1 /mnt
+slopdisk flush nvme0n1
+mount -t vfat /dev/nvme0n1p1 /mnt
+slopdisk flush nvme0n1
+mount -t vfat -o ro /dev/nvme0n1p1 /mnt" ] || problem "the names of the partitions"
+computer 400000
+prepare
+run 1 "This computer has no disk that Slopinux knows."
+same_calls 1
+computer 280072 vda
+prepare
+run 1 "This computer has too little memory: 273 MiB for programs. The installer needs 384 MiB."
+same_calls 0
+computer 400000 vda
+echo "INSTALL vda" >/tmp/answer
 
 # What is read back from the disk is wrong.
 damaged() { # damaged COMMAND TEXT [STATUS]
@@ -193,18 +293,31 @@ damaged "rm /mnt$tree/bin/slopbox" "/bin/slopbox leads to nothing: $tree/bin/slo
 damaged 'rm /mnt/bin/ls' "/bin/ls is not the link to slopbox"
 damaged 'rm /mnt/bin/ls; ln -s nowhere /mnt/bin/ls' "/bin/ls is not the link to slopbox"
 damaged 'rm -r /mnt/etc' "/etc/slop/services/enabled/getty.conf is not the link to ../available/getty.conf"
+# The boot partition: another boot entry than this one knows, and what the disk does not keep.
+at() { echo "if [ \"\$(wc -l </tmp/log)\" -eq $1 ]; then $2; fi"; } # only in this call
+damaged "$(at 9 'echo "root=/dev/vda2 rw" >/mnt/slopboot.conf')" "The boot entry of this medium does not name its disk: "
+damaged "$(at 16 'echo old >/mnt/slopboot.conf')" "The disk does not have the boot entry that was written to it."
+[ -e /mnt/EFI/BOOT/BOOTX64.NEW ] || problem "a disk without its boot entry can start"
+damaged "$(at 19 'rm /mnt/EFI/BOOT/BOOTX64.EFI')" "The disk does not have its loader."
+# The same while slopdisk writes the disk. It is written then, whatever status comes after it.
+for signal in INT HUP TERM; do
+    prepare
+    echo "kill -$signal \"\$(cut -d ' ' -f 4 /proc/\$\$/stat)\"" >/tmp/during
+    run 130 "Installation aborted. The disk may have been changed."
+    same_calls 2
+done
 # Ctrl-C while a tool runs, a console that hangs up, and slopinit that stops the service. The fourth
 # field is the parent of the tool, the installer.
 for signal in INT HUP TERM; do
-    damaged "kill -$signal \"\$(cut -d ' ' -f 4 /proc/\$\$/stat)\"" "Installation aborted." 130
+    damaged "[ \"\$(wc -l </tmp/log)\" -eq 9 ] && kill -$signal \"\$(cut -d ' ' -f 4 /proc/\$\$/stat)\"" "Installation aborted." 130
 done
 # Nobody can read what it says: it does not ask, but it still switches off.
 prepare
 status=0
 PATH="$tools:$PATH" slopinstall </tmp/answer >/dev/full 2>&1 || status=$?
 [ "$status" -ne 0 ] || problem "status 0 without a console"
-same_calls 2
+same_calls 1
 checks=$((checks + 1))
 
-[ "$checks" -eq 66 ] || problem "$checks runs, not 66"
+[ "$checks" -eq 91 ] || problem "$checks runs, not 91"
 echo "slopinstall: $checks runs"
