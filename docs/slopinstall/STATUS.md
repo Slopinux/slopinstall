@@ -7,7 +7,6 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 | Agent / model | Since | Task |
 |---|---|---|
-| Claude Opus 5.6 | 2026-12-28 | Version 0.2.0, the script ([slopinux#580](https://github.com/Slopinux/slopinux/issues/580)) |
 
 ## State
 
@@ -15,7 +14,7 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 - **State:** INTEGRATION-TESTED
 - **Implemented:** the installer as a `slopsh` script ([README.md](README.md)). Version 0.1.0 was a C program that copied
-  a whole disk image (D-228), and the media that Slopinux/slopinux builds still have that one.
+  a whole disk image (D-228).
 - **Missing:** erasing a disk that is not empty
 - **Builds:** `make slopinstall`; package `slopinstall` with `libexec/slopinstall`
 - **Tests:** `boot-test-slopinstall` 91 runs PASS 2026-12-30. Version 0.2.0 with a whole medium, built in Slopinux/slopinux, it
@@ -29,6 +28,6 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 ## Next tasks
 
-1. Slopinux/slopinux builds the medium from published packages and tests it. SPAM 0.2.0 and slopdisk 0.1.0 are
-   published; the package `slopbase` is not yet.
-2. The release 0.2.0. An owner sets the tag, signs the package and publishes it.
+1. The release 0.2.1 with the changes since 0.2.0, made with SDK 5 ([D-288](https://github.com/Slopinux/slopinux/blob/main/docs/DECISIONS.md)). An owner sets the tag,
+   signs the package and publishes it in `dev` and `core`, which have 0.2.0.
+2. Erasing a disk that is not empty (see *Missing*), if the owners want it.
