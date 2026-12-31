@@ -41,6 +41,9 @@ packages on its medium, without a network. The decision behind it is
 8. The installer waits for Enter and switches the computer off, also after an error or Ctrl-C. When the console hangs up
    it does not wait.
 
+Before both questions, the confirmation and this last one, the installer drops for a second what was typed too early. So
+Enter pressed while the packages are installed does not switch the computer off before anybody has read the result.
+
 If something fails, no later step runs. The last message then says whether the disk may have been changed. In that case
 it must be empty again before the next try, and Slopinux has no tool for that yet.
 
