@@ -3,7 +3,7 @@
 Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopinux/slopinux/blob/main/docs/TESTING.md).
 
 - `make run-tests` boots `boot-test-slopinstall` (`tests/slopinstall/boot.sl`) in QEMU. The real script runs there
-  88 times with replaced `slopdisk`, `mount`, `umount`, `spam` and `slopctl`, which only write down their calls. The
+  91 times with replaced `slopdisk`, `mount`, `umount`, `spam` and `slopctl`, which only write down their calls. The
   cases: the good run with every call in its order, the boot entry and the loader after it; that it waits for Enter at the end,
   and that Enter pressed before a question is no answer to it;
   computers with several disks, without one and with too little memory; 21 wrong or missing answers, among them blanks, NUL bytes, a
@@ -13,6 +13,10 @@ Shared rules, deadlines and quality gates: [TESTING.md](https://github.com/Slopi
   not keep what was written; Ctrl-C, a hang-up and SIGTERM while a tool runs; and output
   that nobody can read. After a failure no other tool may run except the one that switches off, and the script may
   not say that Slopinux is installed.
+- `run-test-console` (`scripts/tests/console-test.py`, also in `make run-tests`) runs the script on `ttyS0`, and types
+  there. Ctrl-C comes at six times while the script drops what was typed before its question, and once
+  after the question. Then no other program may read the console beside the one that waits for the last Enter, no
+  disk may be touched, and one Enter must end the run.
 - `make check` has no host test: the script would call the tools of the build computer.
 
 The replaced tools do not show that the real ones work together. That needs a whole medium, so it is tested in

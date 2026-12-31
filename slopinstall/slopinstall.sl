@@ -12,16 +12,29 @@ person=yes  # who reads the last message
 line_end='
 '
 
+# Ctrl-C and the other signals end the script, but not while `cat` reads the console for drop_input.
+dropping= stopped=
+stop() {
+    stopped=yes
+    if [ -z "$dropping" ]; then exit 130; fi
+}
+
 # What was typed before a question is no answer to it, for example Enter while the packages are installed. `cat`
 # takes it for a second. A file is an answer that somebody has prepared.
+# A `cat` that stays would take the answer too, and Ctrl-C does not end it: a background command ignores
+# that. So a signal only shortens the second, and counts when `cat` is gone.
 drop_input() {
     if [ -f /proc/self/fd/0 ]; then return 0; fi
+    dropping=yes
     exec 3<&0
     cat <&3 >/dev/null 2>&1 &
     exec 3<&-
-    sleep 1
+    if [ -z "$stopped" ]; then sleep 1 || true; fi
     kill "$!" 2>/dev/null || true  # it has ended if there is no more input at all
-    wait "$!" || true
+    # A signal can end `wait` before `cat` has ended.
+    while kill -0 "$!" 2>/dev/null; do wait "$!" || true; done
+    dropping=
+    if [ -n "$stopped" ]; then exit 130; fi
 }
 
 # However the script ends, it says how and switches off.
@@ -30,6 +43,7 @@ finish() {
     trap - EXIT
     trap '' INT QUIT  # only Enter counts now
     set +e  # without a console nothing can be written, but the computer is still switched off
+    stopped=
     if [ "$status" -ne 0 ]; then
         echo "Installation aborted. $result"
     else
@@ -44,8 +58,8 @@ finish() {
     exit "$status"
 }
 trap finish EXIT
-trap 'exit 130' INT QUIT
-trap 'person=; exit 130' HUP TERM  # nobody is there any more, or slopinit already stops everything
+trap stop INT QUIT
+trap 'person=; stop' HUP TERM  # nobody is there any more, or slopinit already stops everything
 
 # The packages are in memory too. With less, SPAM would only say that there is no space.
 read -r _ memory _ </proc/meminfo
