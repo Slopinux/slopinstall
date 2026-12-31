@@ -1,7 +1,7 @@
 # What sdk/component.mk has to know about slopinstall.
 
 # The version of the next release, only here: slopinstall does not print one.
-RELEASE_VERSION   := 0.2.0
+RELEASE_VERSION   := 0.2.1
 RELEASE_PROGRAMS  := slopinstall
 RELEASE_SCRIPTS   := slopinstall
 RELEASE_DIRECTORY := libexec
