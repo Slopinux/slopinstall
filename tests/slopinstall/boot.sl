@@ -349,7 +349,7 @@ order = ["core", "extra", "community", "dev"]
 
 [core]
 url = "https://spam.piwo.ovh/core"
-root_sha256 = "648d15558cb0952f1e836af87016b7a8ec06dd34172dea227b67190c5866804f"
+root_sha256 = "c0re"
 ca = "/etc/slop/gts-root-r4.pem"
 description = "Core base packages"
 
@@ -418,7 +418,92 @@ grep -q -F "Network is offline; skipping optional repositories and extra package
     problem "missing offline fallback notice"
 same_calls "$steps"
 
-# 5. Menu disk picker with multiple disks + clear packages + untoggle repo.
+# 5. Late DHCP: offline at summary/confirmation, /etc/resolv.conf appears during slopdisk write.
+#    Must honor the offline decision frozen at confirmation: base-only calls, no core-added, bootable.
+rm -f /etc/resolv.conf
+prepare
+echo 'echo "nameserver 10.0.2.3" >/etc/resolv.conf' >/tmp/during
+printf '2\nextra\ndev\n\n3\nsled\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "Network was offline at confirmation; skipping optional repositories and extra packages." "$out" ||
+    problem "missing late-DHCP offline notice"
+same_calls "$steps"
+if [ -e /mnt/var/lib/slop/core-added ]; then problem "core-added written despite offline confirmation"; fi
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "disk not bootable after late-DHCP offline run"
+
+# 6. Online failure of `core`: must stop before enabling lower-priority channels (`extra`, `dev`),
+#    defer extra packages (`sled`), skip core-added, report clearly, and still finish bootable disk.
+echo "nameserver 10.0.2.3" >/etc/resolv.conf
+prepare
+echo "8 spam --sysroot /mnt repo enable core" >"$fail"
+printf '2\nextra\ndev\n\n3\nsled\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+if grep -q -F "repo enable extra" "$log"; then problem "enabled extra after core failed"; fi
+if grep -q -F "repo enable dev" "$log"; then problem "enabled dev after core failed"; fi
+if grep -q -F "install -- sled" "$log"; then problem "installed sled after core failed"; fi
+if [ -e /mnt/var/lib/slop/core-added ]; then problem "core-added written despite core enable failure"; fi
+grep -q -F "could not be enabled during installation: core" "$out" || problem "missing failed core warning"
+grep -q -F "deferred after an earlier repository failed: extra dev" "$out" || problem "missing deferred repos warning"
+grep -q -F "deferred because a repository could not be enabled: sled" "$out" || problem "missing deferred pkg warning"
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "disk not bootable after core failure"
+
+# 7. Online failure of `extra`: `core` succeeds, but `dev` and `sled` MUST be deferred so `sled`
+#    is never resolved from lower-priority `dev`.
+prepare
+echo "9 spam --sysroot /mnt repo enable extra" >"$fail"
+printf '2\nextra\ndev\n\n3\nsled\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "spam --sysroot /mnt repo enable core" "$log" || problem "core not enabled before extra"
+[ -f /mnt/var/lib/slop/core-added ] || problem "core-added missing after core succeeded"
+if grep -q -F "repo enable dev" "$log"; then problem "enabled dev after extra failed"; fi
+if grep -q -F "install -- sled" "$log"; then problem "installed sled after extra failed"; fi
+grep -q -F "could not be enabled during installation: extra" "$out" || problem "missing failed extra warning"
+grep -q -F "deferred after an earlier repository failed: dev" "$out" || problem "missing deferred dev warning"
+grep -q -F "deferred because a repository could not be enabled: sled" "$out" || problem "missing deferred sled warning"
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "disk not bootable after extra failure"
+
+# 8. Development / custom medium (D-291): medium core.sha256 differs from channels.toml [core].
+#    Must NOT enable official online channels or write core-added even when online.
+cat >/etc/spam/channels.toml <<'END'
+order = ["core", "extra", "community", "dev"]
+
+[core]
+url = "https://spam.piwo.ovh/core"
+root_sha256 = "648d15558cb0952f1e836af87016b7a8ec06dd34172dea227b67190c5866804f"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Core base packages"
+
+[extra]
+url = "https://spam.piwo.ovh/extra"
+root_sha256 = "2890c3ee4bcd0830d4154e4917bc784cab94d57a01de76273f655edf9c2d219d"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Extra official packages"
+END
+prepare
+printf '2\n3\nsled\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "differs from /etc/spam/channels.toml" "$out" || problem "missing custom-medium notice"
+same_calls "$steps"
+if [ -e /mnt/var/lib/slop/core-added ]; then problem "core-added written on custom medium"; fi
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "disk not bootable on custom medium"
+rm -f /etc/resolv.conf
+
+# 9. Menu disk picker with multiple disks + clear packages + untoggle repo.
+cat >/etc/spam/channels.toml <<'END'
+order = ["core", "extra"]
+
+[core]
+url = "https://spam.piwo.ovh/core"
+root_sha256 = "c0re"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Core base packages"
+
+[extra]
+url = "https://spam.piwo.ovh/extra"
+root_sha256 = "2890c3ee4bcd0830d4154e4917bc784cab94d57a01de76273f655edf9c2d219d"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Extra official packages"
+END
 computer 400000 nvme0n1 sda
 printf '%440s\001\002\003\253' "" >/dev/nvme0n1
 prepare
@@ -427,5 +512,5 @@ run 0 "Slopinux is installed and verified."
 grep -q -F "slopdisk write /media/disk.img nvme0n1" "$log" || problem "disk picker did not select nvme0n1"
 rm -f /etc/spam/channels.toml
 
-[ "$checks" -eq 96 ] || problem "$checks runs, not 96"
+[ "$checks" -eq 100 ] || problem "$checks runs, not 100"
 echo "slopinstall: $checks runs"

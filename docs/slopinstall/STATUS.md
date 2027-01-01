@@ -17,7 +17,7 @@ Only verified facts, current state only: replace outdated text, do not add a log
   a whole disk image (D-228).
 - **Missing:** erasing a disk that is not empty
 - **Builds:** `make slopinstall`; package `slopinstall` with `libexec/slopinstall`
-- **Tests:** `boot-test-slopinstall` 96 runs PASS, `run-test-console` 7 runs PASS, `make check` (`repro-check`, `analyze`, `ubsan-check`) PASS 2027-01-01. Version 0.2.0 with a whole medium, built in Slopinux/slopinux, it
+- **Tests:** `boot-test-slopinstall` 100 runs PASS, `run-test-console` 7 runs PASS, `make check` (`repro-check`, `analyze`, `ubsan-check`) PASS 2027-01-01. Version 0.2.0 with a whole medium, built in Slopinux/slopinux, it
   installed a blank virtual disk without network. That system booted, was upgraded, rolled back and booted again
   (`run-test-medium` there).
 - **Known problems:** see below

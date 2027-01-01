@@ -40,11 +40,15 @@ The decision behind it is
    it, and gives the disk a random identifier. The ext4 is mounted and grows to the whole disk.
 5. `spam bootstrap` installs `slopbase` exactly as the lock says. The repository on the medium is then removed from
    the new system, but SPAM keeps what it trusts: the online `core` can only be a newer state of it.
-6. If optional repositories or extra packages were selected and the network is online, the installer enables `core` and
-   each selected channel via `spam --sysroot /mnt repo enable NAME` and installs each requested package via
-   `spam --sysroot /mnt install -- NAME`. If an optional channel or package fails, it warns clearly and still finishes
-   verifying and making the disk bootable. When offline, optional steps are skipped with a clear notice so the base
-   offline installation completes cleanly.
+6. If optional repositories or extra packages were selected, the network was online at confirmation time, and the
+   medium's `/media/core.sha256` matches `[core].root_sha256` in `/etc/spam/channels.toml` (development or custom
+   media with a different `core` stay offline so they never mix with official channels), the installer enables `core`
+   and each selected channel in fixed catalog order via `spam --sysroot /mnt repo enable NAME` and installs each
+   requested package via `spam --sysroot /mnt install -- NAME`. If `core` or any selected channel fails to enable,
+   lower-priority channels and all extra package installs are deferred (so a package is never silently resolved from a
+   lower-priority channel), the failure is reported clearly, and the base disk is still verified and made bootable.
+   When offline at confirmation time (even if DHCP completes while the disk is being written), optional steps are
+   skipped with a clear notice so the base offline installation completes cleanly.
 7. The disk is unmounted, the cache is dropped, and the packages and the links are read again from the disk: `spam check`,
    and every link of the list. It must have the same target, and if that is in the SPAM profile, it must be there. SPAM does not
    know these links, and without `/init` the disk would not boot.

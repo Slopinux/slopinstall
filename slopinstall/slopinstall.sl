@@ -14,7 +14,9 @@ resolv=/etc/resolv.conf
 result="The disk was not changed."
 person=yes  # who reads the last message
 failed_repos=
+deferred_repos=
 failed_packages=
+deferred_packages=
 line_end='
 '
 
@@ -84,8 +86,16 @@ finish() {
         echo "Installation aborted. $result"
     else
         if [ -n "$failed_repos" ]; then
-            echo "Warning: these optional repositories could not be enabled during installation:$failed_repos"
+            echo "Warning: these repositories could not be enabled during installation:$failed_repos"
             echo "Enable them after booting with: spam repo enable <name>"
+        fi
+        if [ -n "$deferred_repos" ]; then
+            echo "Warning: these lower-priority repositories were deferred after an earlier repository failed:$deferred_repos"
+            echo "Enable them after booting with: spam repo enable <name>"
+        fi
+        if [ -n "$deferred_packages" ]; then
+            echo "Warning: these extra packages were deferred because a repository could not be enabled:$deferred_packages"
+            echo "Install them after booting with: spam install <name>"
         fi
         if [ -n "$failed_packages" ]; then
             echo "Warning: these extra packages could not be installed during installation:$failed_packages"
@@ -166,7 +176,7 @@ available_channels() {
     done <"$catalog"
 }
 
-# Read a quoted string field (description or warning) from section [$1] of channels.toml.
+# Read a quoted string field (root_sha256, description or warning) from section [$1] of channels.toml.
 channel_field() {
     [ -r "$catalog" ] || return 0
     in_section=
@@ -205,6 +215,11 @@ has_word() {
 }
 
 channels=$(available_channels)
+catalog_core_key=$(channel_field core root_sha256)
+catalog_matches_medium=
+if [ -r "$catalog" ] && [ -n "$catalog_core_key" ] && [ "$catalog_core_key" = "$key" ]; then
+    catalog_matches_medium=yes
+fi
 selected_disk=
 case $disks in
     *"$line_end"*) ;;
@@ -247,6 +262,10 @@ END
 choose_repos() {
     if [ -z "$channels" ]; then
         echo "No optional channel catalog ($catalog) is present; only core will be configured."
+        return 0
+    fi
+    if [ -z "$catalog_matches_medium" ]; then
+        echo "This medium's core repository differs from $catalog; official online channels are disabled on development or custom media."
         return 0
     fi
     while true; do
@@ -375,7 +394,13 @@ echo "Slopinux installer: all of one empty disk will be used."
 
 first_menu=yes
 while true; do
-    if network_online; then net_status="online"; else net_status="offline (core only)"; fi
+    if [ -r "$catalog" ] && [ -z "$catalog_matches_medium" ]; then
+        net_status="offline (medium core differs from catalog; official channels disabled)"
+    elif network_online; then
+        net_status="online"
+    else
+        net_status="offline (core only)"
+    fi
     if [ -n "$selected_disk" ]; then disk_show=$selected_disk; else disk_show="(choose a disk)"; fi
     if [ -n "$selected_repos" ]; then repo_show="core $selected_repos"; else repo_show="core (default)"; fi
     if [ -n "$selected_packages" ]; then pkg_show=$selected_packages; else pkg_show="(base only)"; fi
@@ -430,8 +455,22 @@ if [ -n "$selected_packages" ]; then
 else
     echo "  Packages:     slopbase"
 fi
-if network_online; then
-    echo "  Network:      online"
+online_at_confirm=
+if [ -r "$catalog" ] && [ -z "$catalog_matches_medium" ]; then
+    echo "  Network:      offline (medium core differs from $catalog; official channels disabled)"
+    if [ -n "$selected_repos" ] || [ -n "$selected_packages" ]; then
+        echo "Warning: this medium's core repository differs from $catalog; official online channels and extra packages will be skipped."
+    fi
+elif network_online; then
+    if [ -n "$catalog_matches_medium" ]; then
+        echo "  Network:      online"
+        online_at_confirm=yes
+    else
+        echo "  Network:      online (no $catalog; core only)"
+        if [ -n "$selected_repos" ] || [ -n "$selected_packages" ]; then
+            echo "Warning: no channel catalog ($catalog) is present; optional repositories and extra packages will be skipped."
+        fi
+    fi
 else
     echo "  Network:      offline (core only)"
     if [ -n "$selected_repos" ] || [ -n "$selected_packages" ]; then
@@ -490,28 +529,35 @@ spam bootstrap "$new" slopbase --locked-from "$media/base.lock.json" >/dev/null
 # one can only be a newer state of it.
 spam --sysroot "$new" repo remove core >/dev/null
 
-# Online phase: enable selected channels and install extra packages when network is available.
+# Online phase: enable selected channels and install extra packages only if
+# network was online and the catalog matched this medium at confirmation time.
 if [ -n "$selected_repos" ] || [ -n "$selected_packages" ]; then
-    if network_online; then
-        if [ -r "$catalog" ]; then
-            echo "Enabling online repository core."
-            if spam --sysroot "$new" repo enable core >/dev/null; then
-                mkdir -p "$new/var/lib/slop"
-                echo "core" >"$new/var/lib/slop/core-added"
-            else
-                echo "Warning: could not enable online repository core."
-                failed_repos="$failed_repos core"
-            fi
+    if [ -n "$online_at_confirm" ] && network_online; then
+        repo_failed=
+        echo "Enabling online repository core."
+        if spam --sysroot "$new" repo enable core >/dev/null; then
+            mkdir -p "$new/var/lib/slop"
+            echo "core" >"$new/var/lib/slop/core-added"
+        else
+            echo "Warning: could not enable online repository core."
+            failed_repos="$failed_repos core"
+            repo_failed=yes
         fi
         rest="$selected_repos "
         while [ -n "$rest" ]; do
             ch=${rest%% *}
             rest=${rest#* }
             [ -n "$ch" ] || continue
+            if [ -n "$repo_failed" ]; then
+                echo "Skipping repository $ch because a higher-priority repository failed."
+                deferred_repos="$deferred_repos $ch"
+                continue
+            fi
             echo "Enabling repository $ch."
             if ! spam --sysroot "$new" repo enable "$ch"; then
                 echo "Warning: could not enable repository $ch."
                 failed_repos="$failed_repos $ch"
+                repo_failed=yes
             fi
         done
         rest="$selected_packages "
@@ -519,12 +565,22 @@ if [ -n "$selected_repos" ] || [ -n "$selected_packages" ]; then
             pkg=${rest%% *}
             rest=${rest#* }
             [ -n "$pkg" ] || continue
+            if [ -n "$repo_failed" ]; then
+                echo "Deferring package $pkg because a repository could not be enabled."
+                deferred_packages="$deferred_packages $pkg"
+                continue
+            fi
             echo "Installing package $pkg."
             if ! spam --sysroot "$new" install -- "$pkg"; then
                 echo "Warning: could not install package $pkg."
                 failed_packages="$failed_packages $pkg"
             fi
         done
+    elif [ -r "$catalog" ] && [ -z "$catalog_matches_medium" ]; then
+        echo "Medium core differs from $catalog; skipping official online repositories and extra packages."
+    elif [ -z "$online_at_confirm" ] && network_online; then
+        echo "Network was offline at confirmation; skipping optional repositories and extra packages."
+        echo "After booting, run 'spam repo enable <name>' and 'spam install <name>'."
     else
         echo "Network is offline; skipping optional repositories and extra packages."
         echo "After booting, run 'spam repo enable <name>' and 'spam install <name>'."
