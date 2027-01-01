@@ -28,6 +28,6 @@ Only verified facts, current state only: replace outdated text, do not add a log
 
 ## Next tasks
 
-1. The release 0.2.1 with the changes since 0.2.0, made with SDK 5 ([D-288](https://github.com/Slopinux/slopinux/blob/main/docs/DECISIONS.md)). An owner sets the tag,
-   signs the package and publishes it in `dev` and `core`, which have 0.2.0.
+1. The release 0.3.0 with the archinstall-style menu, optional repository channel selection, and extra package installation, made with SDK 5 ([D-288](https://github.com/Slopinux/slopinux/blob/main/docs/DECISIONS.md)). An owner sets the tag,
+   signs the package and publishes it in `dev` and `core`, which have 0.2.1.
 2. Erasing a disk that is not empty (see *Missing*), if the owners want it.
