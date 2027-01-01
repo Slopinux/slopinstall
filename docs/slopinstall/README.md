@@ -1,7 +1,10 @@
 # slopinstall reference
 
 `slopinstall` is a [slopsh](https://github.com/Slopinux/slopsh) script. It fills an empty disk with the
-packages on its medium, without a network. The decision behind it is
+packages on its medium and, when network is available, optionally enables official repository channels
+from `/etc/spam/channels.toml` and installs extra packages selected through an interactive
+archinstall-style menu. Offline installation (`core` only from the medium) always works as a fallback.
+The decision behind it is
 [D-284](https://github.com/Slopinux/slopinux/blob/main/docs/DECISIONS.md) of the main repository.
 
 ## What the medium must have
@@ -15,7 +18,8 @@ packages on its medium, without a network. The decision behind it is
 | `/media/core.sha256` | the fingerprint of the root metadata of `core` |
 | `/media/base.lock.json` | the lock: the exact version and archive of every package |
 | `/media/links` | every link of the template, one on each line: its path, a blank and its target. One of them is `/init` |
-| `/bin` | `slopsh`, `slopbox` with its links, `slopctl`, `slopdisk`, `spam` |
+| `/bin` | `slopsh`, `slopbox` with its links, `slopctl`, `slopdisk`, `spam` (and `slopnet` for online channel/package installs) |
+| `/etc/spam/channels.toml` | optional official repository channel catalog (`core`, `extra`, `community`, `dev`) |
 
 `/mnt` must be an empty directory.
 
@@ -25,20 +29,33 @@ packages on its medium, without a network. The decision behind it is
    the computer has the right date, before the disk is written. It also reads the list of the links.
 2. It shows the whole disks in `/sys/block` with their size and, if the kernel knows it, their model. It leaves out
    CD drives, card readers without a card and disks that are only in memory.
-3. It asks. With one disk only the line `INSTALL vda` goes on (with that disk's name), byte for byte: no blanks around
-   it, and with its end. With several disks the person types `INSTALL` and the name of one of them. Until then nothing
-   is written.
+3. It presents an interactive archinstall-style menu:
+   - `1. Disk`: choose the target disk (pre-selected when only one disk exists).
+   - `2. Repositories`: toggle optional official channels listed in `/etc/spam/channels.toml` (`extra`, `community`, `dev`; `core` is always enabled), keeping fixed catalog priority order and showing channel warnings (`community`, `dev`).
+   - `3. Packages`: enter space-separated additional package names (for example `sled`) to install during installation, or `clear` to reset. Invalid names, flags, and paths are rejected.
+   - `4. Network`: show online/offline status (via `/etc/resolv.conf`) and wait up to 5 seconds for DHCP when `slopnet` is present.
+   - `5. Install`: show a summary and ask for exact confirmation (`INSTALL vda` byte for byte, or `INSTALL <disk>` when multiple disks exist and none was pre-selected). Until then nothing is written.
+   - `6. Abort`: exit without touching any disk.
 4. `slopdisk write`: the disk must be unused, large enough and completely empty. Then it writes the template and compares
    it, and gives the disk a random identifier. The ext4 is mounted and grows to the whole disk.
 5. `spam bootstrap` installs `slopbase` exactly as the lock says. The repository on the medium is then removed from
    the new system, but SPAM keeps what it trusts: the online `core` can only be a newer state of it.
-6. The disk is unmounted, the cache is dropped, and the packages and the links are read again from the disk: `spam check`,
+6. If optional repositories or extra packages were selected, the network was online at confirmation time, and the
+   medium's `/media/core.sha256` matches `[core].root_sha256` in `/etc/spam/channels.toml` (development or custom
+   media with a different `core` stay offline so they never mix with official channels), the installer enables `core`
+   and each selected channel in fixed catalog order via `spam --sysroot /mnt repo enable NAME` and installs each
+   requested package via `spam --sysroot /mnt install -- NAME`. If `core` or any selected channel fails to enable,
+   lower-priority channels and all extra package installs are deferred (so a package is never silently resolved from a
+   lower-priority channel), the failure is reported clearly, and the base disk is still verified and made bootable.
+   When offline at confirmation time (even if DHCP completes while the disk is being written), optional steps are
+   skipped with a clear notice so the base offline installation completes cleanly.
+7. The disk is unmounted, the cache is dropped, and the packages and the links are read again from the disk: `spam check`,
    and every link of the list. It must have the same target, and if that is in the SPAM profile, it must be there. SPAM does not
    know these links, and without `/init` the disk would not boot.
-7. The boot entry gets the identifier of the disk. The loader gets its right name as the very last step, after
+8. The boot entry gets the identifier of the disk. The loader gets its right name as the very last step, after
    everything else was read back. So an interrupted installation leaves a disk that does not start, and the computer goes
    on to the medium.
-8. The installer waits for Enter and switches the computer off, also after an error or Ctrl-C. When the console hangs up
+9. The installer waits for Enter and switches the computer off, also after an error or Ctrl-C. When the console hangs up
    it does not wait.
 
 Before both questions, the confirmation and this last one, the installer drops for a second what was typed too early. So
