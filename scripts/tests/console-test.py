@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SDK = ROOT / "sdk"
 WORK = Path(os.environ["BUILD"]).resolve() / "test/console"
 PASS = "[console] all runs have ended"
-DROPS, ASKS = b"all of one empty disk will be used.", b"Type INSTALL vda to confirm: "
+DROPS, ASKS = b"all of one empty disk will be used.", b"Select [1-6]: "
 LAST = b"Press Enter to switch the computer off: "
 # What is waited for, and the seconds from then to Ctrl-C. `drop_input` takes a second.
 CASES = [(DROPS, after) for after in (0, 0.02, 0.1, 0.32, 0.69, 0.95)] + [(ASKS, 0.3)]

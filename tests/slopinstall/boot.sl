@@ -123,7 +123,7 @@ same_calls() { # the first $1 calls of the good run, and then only the end
 }
 steps=$(($(wc -l </tmp/wanted)))
 
-echo "INSTALL vda" >/tmp/answer
+printf '5\nINSTALL vda\n' >/tmp/answer
 prepare
 run 0 "Slopinux is installed and verified."
 same_calls "$steps"
@@ -152,6 +152,8 @@ echo "sleep 3" >/tmp/during
 {
     echo
     echo
+    shown "Select [1-6]: "
+    echo "5"
     shown "Type INSTALL vda to confirm: "
     echo "INSTALL vda"
     shown "Preparing the disk vda."
@@ -175,7 +177,7 @@ for answer in '\n' 'INSTALL\n' 'install vda\n' 'INSTALL vdb\n' 'INSTALL vda1\n' 
         '\nINSTALL vda\n' 'INSTA\000LL vda\n' '\000INSTALL vda\n' 'INSTALL vda\000\n' 'INSTALL vda' '' "INSTALL vda$long\n"; do
     prepare
     # shellcheck disable=SC2059
-    printf "$answer" >/tmp/answer
+    printf "5\n$answer" >/tmp/answer
     run 1 "Installation aborted. The disk was not changed."
     grep -q -F "Not confirmed." "$out" || problem "no word about the answer"
     same_calls 1
@@ -188,7 +190,7 @@ broken() {
 repair() { rm "$tools/$1"; }
 # The right answer does not count when the question or a tool for the answer fails, not even after the
 # right output.
-echo "INSTALL vda" >/tmp/answer
+printf '5\nINSTALL vda\n' >/tmp/answer
 for name in xxd head printf; do
     for command in "exit 1" "/bin/$name \"\$@\"; exit 1"; do
         prepare
@@ -202,7 +204,7 @@ done
 # Ctrl-C right after the question ends the process that asks. If the script itself asked, it would end with
 # 130 here, and a real Ctrl-C could come before the answer is read and only count after the end of the line.
 prepare
-broken printf '/bin/printf "$@"; kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")"'
+broken printf '/bin/printf "$@"; case "$*" in *"Type INSTALL"*) kill -INT "$(cut -d " " -f 4 "/proc/$$/stat")" ;; esac'
 run 1 "Not confirmed."
 repair printf
 same_calls 1
@@ -216,7 +218,7 @@ for change in 'rm /media/links' ': >/media/links' 'grep -v -F "/init " /tmp/link
 done
 
 # After a failed step comes no other one, and nobody is told that Slopinux is installed.
-echo "INSTALL vda" >/tmp/answer
+printf '5\nINSTALL vda\n' >/tmp/answer
 number=0
 while read -r call <&3; do
     number=$((number + 1))
@@ -248,7 +250,7 @@ same_calls 2
 # Other computers. With several disks the answer names one of them, and only one that is in the list.
 several() { # several STATUS ANSWER
     prepare
-    echo "$2" >/tmp/answer
+    printf '5\n%s\n' "$2" >/tmp/answer
     run "$1" "Type INSTALL and the name of the disk to confirm: "
 }
 computer 400000 mmcblk0 mmcblk0boot0 nvme0n1 sda
@@ -282,7 +284,7 @@ prepare
 run 1 "This computer has too little memory: 273 MiB for programs. The installer needs 384 MiB."
 same_calls 0
 computer 400000 vda
-echo "INSTALL vda" >/tmp/answer
+printf '5\nINSTALL vda\n' >/tmp/answer
 
 # What is read back from the disk is wrong.
 damaged() { # damaged COMMAND TEXT [STATUS]
@@ -339,5 +341,91 @@ PATH="$tools:$PATH" slopinstall </tmp/answer >/dev/full 2>&1 || status=$?
 same_calls 1
 checks=$((checks + 1))
 
-[ "$checks" -eq 91 ] || problem "$checks runs, not 91"
+# Archinstall-style menu: Abort, disk choice, repository channel toggles, extra packages,
+# online install, partial online failure warning, and offline core-only fallback.
+mkdir -p /etc/spam
+cat >/etc/spam/channels.toml <<'END'
+order = ["core", "extra", "community", "dev"]
+
+[core]
+url = "https://spam.piwo.ovh/core"
+root_sha256 = "648d15558cb0952f1e836af87016b7a8ec06dd34172dea227b67190c5866804f"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Core base packages"
+
+[extra]
+url = "https://spam.piwo.ovh/extra"
+root_sha256 = "2890c3ee4bcd0830d4154e4917bc784cab94d57a01de76273f655edf9c2d219d"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Extra official packages"
+
+[community]
+url = "https://spam.piwo.ovh/community"
+root_sha256 = "7470f71df7eb0fa8087266b264f072c21a36e15904c88ff8c143aeb2b231ab92"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Community packages"
+warning = "community packages receive less review"
+
+[dev]
+url = "https://spam.piwo.ovh/dev"
+root_sha256 = "c0254defa77f37ade7dad314b0b9c920fba4cd34678e47c3a66a501711fb5fc1"
+ca = "/etc/slop/gts-root-r4.pem"
+description = "Development channel"
+warning = "dev is unstable"
+END
+
+# 1. Menu option 6 (Abort) exits cleanly without touching the disk.
+prepare
+printf '6\n' >/tmp/answer
+run 1 "Installation aborted. The disk was not changed."
+same_calls 1
+
+# 2. Online mode: toggle dev then extra (keeps catalog order extra then dev, prints dev warning),
+#    add packages including an invalid flag/path (rejected), install core + extra + dev + sled + slopcc.
+echo "nameserver 10.0.2.3" >/etc/resolv.conf
+prepare
+printf '2\ndev\nextra\n\n3\nsled --bad /evil.slpkg slopcc\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "Warning (dev): dev is unstable" "$out" || problem "no dev channel warning"
+grep -q -F "Ignored invalid package name: --bad" "$out" || problem "flag injection not rejected"
+grep -q -F "Ignored invalid package name: /evil.slpkg" "$out" || problem "path not rejected"
+grep -q -F "spam --sysroot /mnt repo enable core" "$log" || problem "core not enabled online"
+grep -q -F "spam --sysroot /mnt repo enable extra" "$log" || problem "extra not enabled"
+grep -q -F "spam --sysroot /mnt repo enable dev" "$log" || problem "dev not enabled"
+grep -q -F "spam --sysroot /mnt install -- sled" "$log" || problem "sled not installed"
+grep -q -F "spam --sysroot /mnt install -- slopcc" "$log" || problem "slopcc not installed"
+[ -f /mnt/var/lib/slop/core-added ] || problem "core-added marker missing"
+# Fixed catalog order: extra enabled before dev even though dev was toggled first.
+extra_line=$(grep -n -F "repo enable extra" "$log" | cut -d: -f1)
+dev_line=$(grep -n -F "repo enable dev" "$log" | cut -d: -f1)
+[ "$extra_line" -lt "$dev_line" ] || problem "extra ($extra_line) not before dev ($dev_line)"
+
+# 3. Online partial failure (e.g. mistyped extra package): warns clearly and still finishes a bootable disk.
+prepare
+echo "10 spam --sysroot /mnt install -- nosuchpkg" >"$fail"
+printf '2\nextra\n\n3\nnosuchpkg\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "Warning: these extra packages could not be installed during installation: nosuchpkg" "$out" ||
+    problem "missing partial-failure warning"
+[ "$(ls /mnt/EFI/BOOT)" = BOOTX64.EFI ] || problem "disk not made bootable after extra package failure"
+
+# 4. Offline fallback: user selects extra + sled while offline -> skips online steps and completes core-only install.
+rm -f /etc/resolv.conf
+prepare
+printf '2\nextra\n\n3\nsled\n5\nINSTALL vda\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "Network is offline; skipping optional repositories and extra packages." "$out" ||
+    problem "missing offline fallback notice"
+same_calls "$steps"
+
+# 5. Menu disk picker with multiple disks + clear packages + untoggle repo.
+computer 400000 nvme0n1 sda
+printf '%440s\001\002\003\253' "" >/dev/nvme0n1
+prepare
+printf '1\n1\n2\n1\n1\n\n3\nsled\n3\nclear\n5\nINSTALL nvme0n1\n' >/tmp/answer
+run 0 "Slopinux is installed and verified."
+grep -q -F "slopdisk write /media/disk.img nvme0n1" "$log" || problem "disk picker did not select nvme0n1"
+rm -f /etc/spam/channels.toml
+
+[ "$checks" -eq 96 ] || problem "$checks runs, not 96"
 echo "slopinstall: $checks runs"
